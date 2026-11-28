@@ -1957,6 +1957,8 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     if (i.camelot) { var c = el('span', 'pill cam', i.camelot); c.title = i.keyName || ''; meta.appendChild(c); }
     if (i.keyName) meta.appendChild(el('span', null, i.keyName));
     if (i.from === 'upgrade' && i.file) meta.appendChild(el('span', null, 'Replaces ' + i.file));
+    if (i.libraryFile && i.libraryGrade === 'low' && g !== 'got') meta.appendChild(el('span', 'tag tag-warn', 'low-quality copy in your library'));
+    if (i.libraryFile && g === 'got') meta.appendChild(el('span', null, 'In Rekordbox Assets: ' + i.libraryFile));
     if (anchor && anchor !== i) {
       var km = Core.keysMix(anchor.camelot, i.camelot), bm = Core.bpmsMix(anchor.bpm, i.bpm);
       if (km) meta.appendChild(el('span', 'tag tag-good', 'key fits'));
