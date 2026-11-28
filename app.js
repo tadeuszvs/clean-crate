@@ -1331,6 +1331,7 @@
       return fetch(Core.HELPER + path + (path.indexOf('?') < 0 ? '?' : '&') + 'key=' + encodeURIComponent(remote.key), Object.assign({ cache: 'no-store' }, opts || {}))
         .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } return j; }); });
     }
+    function tidy(s) { return String(s || '').replace(/(\s*[*•~|])+\s*$/, '').replace(/\s{2,}/g, ' ').trim(); }
     function verdictOf(t) { return W.dig && W.dig.verdicts ? W.dig.verdicts[t.id] || null : null; }
     function weekLabel(w) { try { return new Date(w + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { return w; } }
     function ago(iso) { if (!iso) return 'never'; var m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 2 ? 'just now' : m < 90 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
@@ -1401,7 +1402,7 @@
       var row = el('div', 'wk-row');
       row.appendChild(cover(t.art, ''));
       var m = el('div', 'item-main');
-      m.appendChild(el('span', 'item-top', (t.artist ? t.artist + ' – ' : '') + t.title));
+      m.appendChild(el('span', 'item-top', (t.artist ? t.artist + ' – ' : '') + tidy(t.title)));
       var meta = el('div', 'track-meta');
       if (t.bpm) meta.appendChild(el('span', 'pill', t.bpm + ' BPM'));
       if (t.key) meta.appendChild(el('span', null, t.key));
@@ -1465,9 +1466,9 @@
       var prev = verdictOf(t);
       W.dig.verdicts = W.dig.verdicts || {};
       if (verdict) W.dig.verdicts[t.id] = verdict; else delete W.dig.verdicts[t.id];
-      var q = (t.artist ? t.artist + ' - ' : '') + t.title;
+      var q = (t.artist ? t.artist + ' - ' : '') + tidy(t.title);
       if (verdict === 'keep') {
-        var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: t.title, cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
+        var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: tidy(t.title), cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
         commit(it); lookupItem(it, { apple: false }).catch(function () {});
       } else if (prev === 'keep') {
         var ex = liveItems().filter(function (i) { return i.digId === t.id && i.status !== 'got'; })[0];
