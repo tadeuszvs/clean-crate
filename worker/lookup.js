@@ -4,6 +4,10 @@
  * Reads public store pages and public APIs, one search at a time, with results cached for 6 hours.
  * GET/PUT /sync?key=...  ->  stores one crate per sync key in Workers KV (binding: CRATE).
  * GET /suggest?q=...  ->  the most popular matching songs (from Deezer's public search), for the search dropdown.
+ * Automation (needs the same sync key):  GET/PUT /auto (settings),  GET /dig (this week's dig),
+ *   POST /dig/feedback (keep or skip),  POST /dig/run (build or continue the dig now).  GET /dig/status is public (ready or not).
+ * Cron trigger (every hour): adds new SoundCloud likes and Apple Music playlist tracks to the crate,
+ *   and builds the weekly dig from Saturday 6 pm Pacific so it is ready Sunday morning.
  */
 
 const ALLOWED_ORIGINS = ['https://tadeuszvs.github.io', 'http://localhost:8000', 'http://127.0.0.1:8000'];
@@ -17,7 +21,7 @@ export default {
     const origin = request.headers.get('Origin') || '';
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
-      'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
       'Vary': 'Origin'
     };
@@ -25,6 +29,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/sync') return sync(request, url, env, cors);
     if (url.pathname === '/suggest') return suggest(url, ctx, cors);
+    if (url.pathname === '/auto' || url.pathname.startsWith('/dig')) return autoRoute(request, url, env, cors);
     const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
     if (!q) return json({ error: 'Add ?q=Artist - Title' }, 400, cors);
 
@@ -60,6 +65,9 @@ export default {
     const body = JSON.stringify(result);
     ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=' + CACHE_SECONDS } })));
     return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Cache': 'miss' } });
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runAuto(env, { budget: 40 }));
   }
 };
 
@@ -472,4 +480,452 @@ function pickBest(sources) {
   cands.sort((a, b) => tier(a) - tier(b) || a.cost - b.cost);
   const b = cands[0];
   return { store: b.store, title: b.item.title, artist: b.item.artist, url: b.item.url, free: b.cost === 0, price: b.item.price, quality: b.item.quality || null, match: b.item.match };
+}
+
+/* =====================================================================
+ * Automation: likes into the crate, and the weekly dig
+ * KV keys (all in CRATE):
+ *   auto:config  {crateId, soundcloud, scUserId, apple:[urls], seeds:[names], digSize}
+ *   auto:status  {likesAt, likesAdded, appleAt, appleAdded, lastRun, lastError}
+ *   auto:seen    {ids: {...}}            likes and playlist tracks already added
+ *   auto:taste   {artists:{}, tags:{}, history:[{week, shown, kept}]}
+ *   auto:users   {name: scUserId}        resolved seed artists
+ *   auto:scid    {id, at}                SoundCloud web client id
+ *   dig:state    {week, steps:[], done, cand:{}, attempts}
+ *   dig:current  {week, builtAt, tracks:[], verdicts:{}}
+ *   dig:seen     {ids:{}}                every track ever shown, so nothing repeats
+ * ===================================================================== */
+
+const SC_API = 'https://api-v2.soundcloud.com';
+const GOOD_STYLE = /garage|ukg|2[\s-]?step|speed ?garage|bassline|4x4|uk ?funky|\bbreaks\b|bass ?house|uk ?bass|grime/;
+const BAD_STYLE = /drum ?(and|&|n|'n') ?bass|\bdnb\b|jungle|techno|trance|hardstyle|dubstep|hip ?hop|\brap\b|\btrap\b|phonk|amapiano|afro ?house|podcast|lo-?fi|ambient|r&b|rnb|country|metal|rock/;
+const DEFAULT_SEEDS = ['Oppidan', 'MPH', 'efan'];
+
+async function sha(key) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function kvJson(env, k, fallback) { try { const v = await env.CRATE.get(k, { type: 'json' }); return v == null ? fallback : v; } catch (e) { return fallback; } }
+async function kvPut(env, k, v) { await env.CRATE.put(k, JSON.stringify(v)); }
+
+/* ---------- Pacific time and week keys ---------- */
+function pacific(now) {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short', hour12: false });
+  const p = {}; f.formatToParts(now).forEach(x => { p[x.type] = x.value; });
+  return { y: +p.year, m: +p.month, d: +p.day, hour: +p.hour % 24, dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
+}
+/* The Sunday this dig is for: today if it is Sunday, otherwise the next Sunday. */
+function digWeek(now) {
+  const p = pacific(now);
+  const add = p.dow === 0 ? 0 : 7 - p.dow;
+  const dt = new Date(Date.UTC(p.y, p.m - 1, p.d + add));
+  return dt.toISOString().slice(0, 10);
+}
+function inBuildWindow(now) { const p = pacific(now); return (p.dow === 6 && p.hour >= 18) || p.dow === 0; }
+
+/* ---------- routes ---------- */
+async function autoRoute(request, url, env, cors) {
+  if (!env.CRATE) return json({ error: 'Storage is not set up' }, 503, cors);
+  if (url.pathname === '/dig/status') {
+    const cur = await kvJson(env, 'dig:current', null);
+    const week = digWeek(new Date());
+    const st = await kvJson(env, 'dig:state', null);
+    return json({
+      week,
+      ready: !!(cur && cur.week === week && cur.tracks && cur.tracks.length),
+      count: cur && cur.week === week ? cur.tracks.length : 0,
+      reviewed: cur && cur.week === week ? Object.keys(cur.verdicts || {}).length : 0,
+      builtAt: cur && cur.builtAt || null,
+      building: !!(st && st.week === week && !st.done)
+    }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  }
+  const key = url.searchParams.get('key') || '';
+  if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
+  const crateId = 'crate:' + await sha(key);
+  const cfg = await kvJson(env, 'auto:config', null);
+  if (cfg && cfg.crateId && cfg.crateId !== crateId) return json({ error: 'This helper is linked to a different crate' }, 403, cors);
+  const nc = { ...cors, 'Cache-Control': 'no-store' };
+
+  if (url.pathname === '/auto') {
+    if (request.method === 'GET') {
+      const status = await kvJson(env, 'auto:status', {});
+      const taste = await kvJson(env, 'auto:taste', { history: [] });
+      return json({ config: cfg ? { ...cfg, crateId: undefined } : null, status, history: (taste.history || []).slice(-8) }, 200, nc);
+    }
+    if (request.method === 'PUT') {
+      let body; try { body = await request.json(); } catch (e) { return json({ error: 'Not JSON' }, 400, cors); }
+      const next = { ...(cfg || {}), crateId };
+      if (typeof body.soundcloud === 'string') {
+        const u = body.soundcloud.trim();
+        if (u !== (next.soundcloud || '')) { next.soundcloud = u; next.scUserId = null; }
+      }
+      if (Array.isArray(body.apple)) next.apple = body.apple.map(String).map(s => s.trim()).filter(s => /^https:\/\/music\.apple\.com\//.test(s)).slice(0, 10);
+      if (Array.isArray(body.seeds)) next.seeds = body.seeds.map(String).map(s => s.trim()).filter(Boolean).slice(0, 12);
+      if (body.digSize) next.digSize = Math.max(10, Math.min(40, +body.digSize || 25));
+      await kvPut(env, 'auto:config', next);
+      return json({ ok: true, config: { ...next, crateId: undefined } }, 200, nc);
+    }
+    return json({ error: 'Use GET or PUT' }, 405, cors);
+  }
+  if (!cfg) return json({ error: 'Save your settings first' }, 409, nc);
+
+  if (url.pathname === '/dig' && request.method === 'GET') {
+    const cur = await kvJson(env, 'dig:current', null);
+    const st = await kvJson(env, 'dig:state', null);
+    return json({ dig: cur, building: st && !st.done ? { week: st.week, left: st.steps.length, found: Object.keys(st.cand || {}).length } : null }, 200, nc);
+  }
+  if (url.pathname === '/dig/run' && request.method === 'POST') {
+    const out = await runAuto(env, { budget: 40, force: true });
+    const st = await kvJson(env, 'dig:state', null);
+    return json({ ok: true, out, done: !!(st && st.done), left: st ? st.steps.length : 0 }, 200, nc);
+  }
+  if (url.pathname === '/dig/feedback' && request.method === 'POST') {
+    let body; try { body = await request.json(); } catch (e) { return json({ error: 'Not JSON' }, 400, cors); }
+    const cur = await kvJson(env, 'dig:current', null);
+    if (!cur) return json({ error: 'No dig yet' }, 404, nc);
+    const t = (cur.tracks || []).find(x => x.id === body.id);
+    if (!t) return json({ error: 'Not in this dig' }, 404, nc);
+    const prev = (cur.verdicts || {})[t.id] || null;
+    const verdict = body.verdict === 'keep' || body.verdict === 'skip' ? body.verdict : null;
+    cur.verdicts = cur.verdicts || {};
+    if (verdict) cur.verdicts[t.id] = verdict; else delete cur.verdicts[t.id];
+    const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
+    learn(taste, t, prev, -1);
+    learn(taste, t, verdict, 1);
+    const kept = Object.values(cur.verdicts).filter(v => v === 'keep').length;
+    taste.history = (taste.history || []).filter(h => h.week !== cur.week).concat([{ week: cur.week, shown: cur.tracks.length, kept, reviewed: Object.keys(cur.verdicts).length }]).slice(-26);
+    await Promise.all([kvPut(env, 'dig:current', cur), kvPut(env, 'auto:taste', taste)]);
+    return json({ ok: true, kept }, 200, nc);
+  }
+  return json({ error: 'Unknown' }, 404, cors);
+}
+
+/* Keep raises the artist, uploader and tags; skip lowers them. sign -1 undoes an earlier verdict. */
+function learn(taste, t, verdict, sign) {
+  if (!verdict) return;
+  taste.artists = taste.artists || {}; taste.tags = taste.tags || {};
+  const a = verdict === 'keep' ? 2 : -1, g = verdict === 'keep' ? 0.5 : -0.25;
+  const names = new Set([norm(t.artist), norm(t.uploader)].filter(Boolean));
+  names.forEach(n => { taste.artists[n] = round2((taste.artists[n] || 0) + sign * a); });
+  (t.tags || []).concat(t.genre ? [norm(t.genre)] : []).slice(0, 8).forEach(tag => { taste.tags[tag] = round2((taste.tags[tag] || 0) + sign * g); });
+}
+function round2(x) { return Math.round(x * 100) / 100; }
+
+/* ---------- SoundCloud web API ---------- */
+async function scClientId(env, fresh) {
+  if (!fresh) { const c = await kvJson(env, 'auto:scid', null); if (c && Date.now() - c.at < 12 * 3600e3) return c.id; }
+  const r = await get('https://soundcloud.com/discover');
+  const html = await r.text();
+  let m = html.match(/"hydratable":"apiClient","data":\{"id":"([A-Za-z0-9]{32})"/);
+  if (!m) {
+    const srcs = [...html.matchAll(/<script crossorigin src="(https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js)"/g)].map(x => x[1]).reverse().slice(0, 3);
+    for (const s of srcs) { const js = await (await get(s)).text(); m = js.match(/[{,]client_id:"([A-Za-z0-9]{32})"/); if (m) break; }
+  }
+  if (!m) throw new Error('SoundCloud client id not found');
+  await kvPut(env, 'auto:scid', { id: m[1], at: Date.now() });
+  return m[1];
+}
+async function sc(env, ctx, path, params) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const id = await scClientId(env, attempt > 0);
+    const q = new URLSearchParams({ ...(params || {}), client_id: id });
+    ctx.used++;
+    const r = await get(SC_API + path + (path.includes('?') ? '&' : '?') + q.toString(), { headers: { 'Accept': 'application/json' } });
+    if (r.status === 401 || r.status === 403) continue;
+    if (!r.ok) throw new Error('SoundCloud ' + r.status + ' on ' + path);
+    return r.json();
+  }
+  throw new Error('SoundCloud refused the request');
+}
+function tagList(s) { const out = []; String(s || '').replace(/"([^"]+)"|(\S+)/g, (_, a, b) => { out.push(norm(a || b)); return ''; }); return out.filter(Boolean).slice(0, 12); }
+function bpmFrom(text) { const m = String(text || '').match(/\b(\d{2,3})\s*bpm\b/i); if (!m) return null; let b = +m[1]; if (b < 95) b *= 2; return b >= 100 && b <= 190 ? b : null; }
+function scTrack(t) {
+  if (!t || t.kind !== 'track' || !t.id) return null;
+  const user = t.user || {};
+  const p = scParse(t.title || '', user.permalink, user.username);
+  return {
+    id: 'sc:' + t.id, src: 'sc', scid: t.id,
+    title: p.title, artist: p.artist, uploader: user.username || '',
+    url: t.permalink_url, art: t.artwork_url ? t.artwork_url.replace('-large.', '-t300x300.') : (user.avatar_url || null),
+    dur: Math.round((t.full_duration || t.duration || 0) / 1000), genre: t.genre || '', tags: tagList(t.tag_list),
+    created: (t.release_date || t.display_date || t.created_at || '').slice(0, 10), likes: t.likes_count || 0, plays: t.playback_count || 0,
+    free: !!t.downloadable || /free/i.test(t.purchase_title || '') || p.freeHint, label: t.label_name || null,
+    bpm: bpmFrom((t.title || '') + ' ' + (t.tag_list || '') + ' ' + (t.description || '').slice(0, 400)), via: []
+  };
+}
+function styleOk(c) {
+  const hay = (c.genre + ' ' + (c.tags || []).join(' ') + ' ' + c.title + ' ' + (c.label || '')).toLowerCase();
+  const good = GOOD_STYLE.test(hay), bad = BAD_STYLE.test(hay);
+  return { good, bad, unknown: !c.genre && !(c.tags || []).length };
+}
+function bpmOk(b) { return b == null || (b >= 128 && b <= 142); }
+function songKey(c) { return norm(c.artist) + '|' + norm(String(c.title).replace(/\s*[\(\[][^\)\]]*(original|extended|mix|edit)[^\)\]]*[\)\]]/ig, '')); }
+
+/* ---------- crate writes ---------- */
+async function addToCrate(env, crateId, items) {
+  if (!items.length) return 0;
+  const stored = await kvJson(env, crateId, { items: [] });
+  const list = Array.isArray(stored.items) ? stored.items : [];
+  const ids = new Set(list.map(i => i.id));
+  const keys = new Set(list.filter(i => !i.deleted).map(i => norm(i.q)));
+  let added = 0;
+  for (const it of items) {
+    if (ids.has(it.id) || keys.has(norm(it.q))) continue;
+    list.push(it); ids.add(it.id); keys.add(norm(it.q)); added++;
+  }
+  if (added) await kvPut(env, crateId, { items: list, savedAt: new Date().toISOString() });
+  return added;
+}
+function crateItem(id, artist, title, from, extra) {
+  const now = Date.now();
+  return { id, q: artist ? artist + ' - ' + title : title, artist: artist || null, title, status: 'get', found: 'queued', from, added: now, updatedAt: now, ...(extra || {}) };
+}
+
+/* ---------- likes sync ---------- */
+async function syncLikes(env, cfg, ctx, status) {
+  if (!cfg.soundcloud) return;
+  if (!cfg.scUserId) {
+    const u = await sc(env, ctx, '/resolve', { url: cfg.soundcloud.replace(/[?#].*$/, '').replace(/\/(likes|tracks|reposts)\/?$/, '') });
+    if (!u || u.kind !== 'user') throw new Error('That SoundCloud link is not a profile');
+    cfg.scUserId = u.id; cfg.scUser = u.username;
+    await kvPut(env, 'auto:config', cfg);
+  }
+  const j = await sc(env, ctx, '/users/' + cfg.scUserId + '/likes', { limit: 40, linked_partitioning: 1 });
+  const seen = await kvJson(env, 'auto:seen', { ids: {} });
+  const first = !Object.keys(seen.ids).length;
+  const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
+  const fresh = [];
+  for (const row of (j.collection || [])) {
+    const t = scTrack(row.track);
+    if (!t || seen.ids[t.id]) continue;
+    seen.ids[t.id] = 1;
+    [norm(t.artist), norm(t.uploader)].filter(Boolean).forEach(n => { taste.artists = taste.artists || {}; taste.artists[n] = round2((taste.artists[n] || 0) + 1); });
+    fresh.push(t);
+  }
+  // Remember recent likes for "related tracks" in the dig.
+  status.recentLikes = (j.collection || []).map(r => r.track && r.track.id).filter(Boolean).slice(0, 12);
+  // On the very first run, only the 15 newest likes go to the crate, so an old likes list does not flood it.
+  const toAdd = (first ? fresh.slice(0, 15) : fresh).map(t => crateItem('sc' + t.scid, t.artist, t.title, 'soundcloud like', { soundcloud: t.url, cover: t.art }));
+  const added = await addToCrate(env, cfg.crateId, toAdd);
+  await Promise.all([kvPut(env, 'auto:seen', seen), kvPut(env, 'auto:taste', taste)]);
+  status.likesAt = new Date().toISOString(); status.likesAdded = (status.likesAdded || 0) + added; status.likesLast = added;
+}
+
+/* ---------- Apple Music shared playlists ---------- */
+function appleTracks(html) {
+  const m = html.match(/<script type="application\/json" id="serialized-server-data">([\s\S]*?)<\/script>/);
+  const out = [], seen = {};
+  const push = (title, artist) => { const k = norm(artist) + '|' + norm(title); if (title && artist && !seen[k]) { seen[k] = 1; out.push({ title, artist }); } };
+  if (m) {
+    const walk = (o, depth) => {
+      if (!o || typeof o !== 'object' || depth > 14) return;
+      if (Array.isArray(o)) { o.forEach(x => walk(x, depth + 1)); return; }
+      if (typeof o.title === 'string' && typeof o.artistName === 'string' && (o.itemKind ? /track|song/i.test(o.itemKind) : true) && (o.duration || o.contentDescriptor || o.trackNumber || o.itemKind)) push(o.title, o.artistName);
+      for (const k in o) walk(o[k], depth + 1);
+    };
+    try { walk(JSON.parse(m[1]), 0); } catch (e) {}
+  }
+  return out;
+}
+async function syncApple(env, cfg, ctx, status) {
+  if (!cfg.apple || !cfg.apple.length) return;
+  if (status.appleAt && Date.now() - Date.parse(status.appleAt) < 6 * 3600e3) return;
+  const seen = await kvJson(env, 'auto:seen', { ids: {} });
+  const items = [];
+  for (const u of cfg.apple) {
+    ctx.used++;
+    const r = await get(u);
+    if (!r.ok) continue;
+    const tracks = appleTracks(await r.text());
+    const firstTime = !seen.ids['plist:' + u];
+    seen.ids['plist:' + u] = 1;
+    for (const t of tracks) {
+      const id = 'am' + (await sha(norm(t.artist) + '|' + norm(t.title))).slice(0, 16);
+      if (seen.ids[id]) continue;
+      seen.ids[id] = 1;
+      items.push(crateItem(id, t.artist, t.title, 'apple music playlist'));
+    }
+    if (firstTime && items.length > 40) items.splice(0, items.length - 40);
+  }
+  const added = await addToCrate(env, cfg.crateId, items);
+  await kvPut(env, 'auto:seen', seen);
+  status.appleAt = new Date().toISOString(); status.appleAdded = (status.appleAdded || 0) + added; status.appleLast = added;
+}
+
+/* ---------- Beatport UK Garage / Bassline chart (has BPM and a preview clip) ---------- */
+function findTrackArrays(o, out, depth) {
+  if (!o || typeof o !== 'object' || depth > 12) return;
+  if (Array.isArray(o)) { if (o.length && o[0] && o[0].track_name !== undefined && o[0].bpm !== undefined) out.push(o); else o.forEach(x => findTrackArrays(x, out, depth + 1)); return; }
+  for (const k in o) findTrackArrays(o[k], out, depth + 1);
+}
+async function beatportChart(ctx) {
+  ctx.used++;
+  const r = await get('https://www.beatport.com/genre/uk-garage-bassline/86/top-100');
+  if (!r.ok) return [];
+  const html = await r.text();
+  const m = html.match(/<script id="__NEXT_DATA__" type="application\/json"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) return [];
+  const arrays = []; findTrackArrays(JSON.parse(m[1]), arrays, 0);
+  const tracks = arrays.sort((a, b) => b.length - a.length)[0] || [];
+  return tracks.slice(0, 100).map(t => {
+    let bpm = t.bpm || null; if (bpm && bpm < 95) bpm *= 2;
+    const artist = (t.artists || []).map(a => a.artist_name || a.name).filter(Boolean).join(', ');
+    const title = (t.track_name || t.name || '') + (t.mix_name && !/original mix/i.test(t.mix_name) ? ' (' + t.mix_name + ')' : '');
+    const img = t.release && (t.release.release_image_uri || (t.release.image && t.release.image.uri)) || (t.image && t.image.uri) || null;
+    return {
+      id: 'bp:' + t.track_id, src: 'bp', title, artist, uploader: t.label && t.label.label_name || '',
+      url: 'https://www.beatport.com/track/' + (norm(t.track_name).replace(/ /g, '-') || 'track') + '/' + t.track_id,
+      art: img ? String(img).replace(/\{w\}x\{h\}|\d+x\d+/, '250x250') : null, preview: t.sample_url || null,
+      dur: t.length_ms ? Math.round(t.length_ms / 1000) : null, genre: 'UK Garage / Bassline', tags: ['uk garage'],
+      created: (t.publish_date || t.new_release_date || '').slice(0, 10), likes: 0, plays: 0, free: false,
+      label: t.label && t.label.label_name || null, bpm, key: t.key_name || null,
+      price: t.price && t.price.value ? '$' + Number(t.price.value).toFixed(2) : null, via: ['Beatport UKG chart']
+    };
+  }).filter(t => t.title && t.artist);
+}
+
+/* ---------- the weekly dig ---------- */
+function addCand(st, c, via) {
+  if (!c) return;
+  const style = styleOk(c);
+  if (style.bad && !/garage|ukg|2 ?step|bassline/.test((c.genre + ' ' + c.tags.join(' ')).toLowerCase())) return;
+  if (!style.good && !style.unknown) return;
+  if (c.dur && (c.dur < 100 || c.dur > 480)) return;
+  if (!bpmOk(c.bpm)) return;
+  const k = songKey(c);
+  const cur = st.cand[k];
+  if (cur) { if (via && cur.via.indexOf(via) < 0) cur.via.push(via); if (!cur.preview && c.preview) cur.preview = c.preview; if (!cur.bpm && c.bpm) cur.bpm = c.bpm; if (c.free) cur.free = true; return; }
+  if (via) c.via = (c.via || []).concat([via]);
+  c.style = style.good ? 'match' : 'unknown';
+  st.cand[k] = c;
+}
+async function resolveUser(env, ctx, name) {
+  const users = await kvJson(env, 'auto:users', {});
+  if (users[name.toLowerCase()]) return users[name.toLowerCase()];
+  const j = await sc(env, ctx, '/search/users', { q: name, limit: 8 });
+  const list = (j.collection || []).filter(u => u && u.id);
+  const exact = list.filter(u => norm(u.username) === norm(name)).sort((a, b) => (b.followers_count || 0) - (a.followers_count || 0));
+  const u = exact[0] || list.sort((a, b) => (b.followers_count || 0) - (a.followers_count || 0))[0];
+  if (!u) return null;
+  users[name.toLowerCase()] = { id: u.id, username: u.username, url: u.permalink_url };
+  await kvPut(env, 'auto:users', users);
+  return users[name.toLowerCase()];
+}
+async function runStep(env, ctx, st, step) {
+  if (step.k === 'beatport') { (await beatportChart(ctx)).forEach(c => addCand(st, c, null)); return; }
+  if (step.k === 'related') {
+    const j = await sc(env, ctx, '/tracks/' + step.id + '/related', { limit: 20 });
+    (j.collection || []).forEach(t => addCand(st, scTrack(t), 'similar to your likes'));
+    return;
+  }
+  if (step.k === 'seed') {
+    const u = await resolveUser(env, ctx, step.name);
+    if (!u) return;
+    const label = u.username || step.name;
+    const likes = await sc(env, ctx, '/users/' + u.id + '/likes', { limit: 50 });
+    (likes.collection || []).forEach(r => addCand(st, scTrack(r.track), 'liked by ' + label));
+    const own = await sc(env, ctx, '/users/' + u.id + '/tracks', { limit: 15 });
+    (own.collection || []).forEach(t => addCand(st, scTrack(t), 'new from ' + label));
+    const rep = await sc(env, ctx, '/stream/users/' + u.id + '/reposts', { limit: 20 }).catch(() => ({ collection: [] }));
+    (rep.collection || []).forEach(r => addCand(st, scTrack(r.track), 'reposted by ' + label));
+  }
+}
+function planSteps(cfg, taste, status) {
+  const seeds = (cfg.seeds && cfg.seeds.length ? cfg.seeds : DEFAULT_SEEDS).slice();
+  const have = new Set(seeds.map(norm));
+  Object.entries(taste.artists || {}).filter(([n, w]) => w >= 2 && !have.has(n)).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([n]) => { seeds.push(n); have.add(n); });
+  const steps = seeds.slice(0, 14).map(name => ({ k: 'seed', name }));
+  (status.recentLikes || []).slice(0, 6).forEach(id => steps.push({ k: 'related', id }));
+  steps.push({ k: 'beatport' });
+  return steps;
+}
+function scoreCand(c, taste, likedIds) {
+  let s = 0;
+  const vias = c.via.filter(v => !/^Beatport/.test(v));
+  s += 2.2 * Math.min(vias.length, 4);
+  if (vias.some(v => /^similar/.test(v))) s += 1.5;
+  if (c.style === 'match') s += 2; else s -= 1;
+  if (c.bpm && c.bpm >= 130 && c.bpm <= 140) s += 1.5;
+  const aw = Math.max((taste.artists || {})[norm(c.artist)] || 0, (taste.artists || {})[norm(c.uploader)] || 0);
+  s += Math.max(-4, Math.min(6, aw));
+  (c.tags || []).slice(0, 8).forEach(t => { s += Math.max(-1, Math.min(1.5, ((taste.tags || {})[t] || 0) * 0.5)); });
+  const age = c.created ? (Date.now() - Date.parse(c.created)) / 864e5 : 9999;
+  s += age < 60 ? 2.5 : age < 180 ? 1.5 : age < 400 ? 0.5 : -1;
+  s += Math.min(2, Math.log10((c.likes || 0) + 1) * 0.5);
+  if (c.free) s += 0.75;
+  if (c.src === 'bp') s -= 0.5;
+  return Math.round(s * 100) / 100;
+}
+async function finishDig(env, cfg, st) {
+  const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
+  const seenDig = await kvJson(env, 'dig:seen', { ids: {} });
+  const likes = await kvJson(env, 'auto:seen', { ids: {} });
+  const crate = await kvJson(env, cfg.crateId, { items: [] });
+  const crateKeys = new Set((crate.items || []).map(i => norm(i.q)));
+  const size = cfg.digSize || 25;
+  const last = (taste.history || []).slice(-1)[0];
+  // Fewer than 3 keepers last week: play it safer. More than 6: take more chances.
+  const explore = !last ? 5 : last.kept < 3 ? 2 : last.kept > 6 ? 8 : 5;
+  const pool = Object.values(st.cand)
+    .filter(c => !seenDig.ids[c.id] && !likes.ids[c.id] && !crateKeys.has(norm(c.artist + ' - ' + c.title)) && !crateKeys.has(norm(c.title)))
+    .filter(c => c.style === 'match' || c.via.length >= 2)
+    .map(c => ({ ...c, score: scoreCand(c, taste) }))
+    .sort((a, b) => b.score - a.score);
+  const picks = [], perArtist = {};
+  for (const c of pool) {
+    if (picks.length >= size - explore) break;
+    const a = norm(c.artist); if ((perArtist[a] || 0) >= 2) continue;
+    perArtist[a] = (perArtist[a] || 0) + 1; picks.push({ ...c, pick: 'top' });
+  }
+  const rest = pool.filter(c => !picks.some(p => p.id === c.id) && (perArtist[norm(c.artist)] || 0) < 2 && c.score > 0);
+  for (let i = 0; i < explore && rest.length; i++) { const n = Math.floor(Math.random() * Math.min(rest.length, 60)); picks.push({ ...rest.splice(n, 1)[0], pick: 'wildcard' }); }
+  picks.forEach(p => { seenDig.ids[p.id] = st.week; });
+  const ids = Object.keys(seenDig.ids); if (ids.length > 6000) ids.slice(0, ids.length - 6000).forEach(k => delete seenDig.ids[k]);
+  const dig = { week: st.week, builtAt: new Date().toISOString(), tracks: picks, verdicts: {}, pool: pool.length };
+  taste.history = (taste.history || []).filter(h => h.week !== st.week).concat([{ week: st.week, shown: picks.length, kept: 0, reviewed: 0 }]).slice(-26);
+  st.done = true; st.cand = {};
+  await Promise.all([kvPut(env, 'dig:current', dig), kvPut(env, 'dig:seen', seenDig), kvPut(env, 'auto:taste', taste), kvPut(env, 'dig:state', st)]);
+  return picks.length;
+}
+async function runDig(env, cfg, ctx, status, force) {
+  const now = new Date(), week = digWeek(now);
+  let st = await kvJson(env, 'dig:state', null);
+  const cur = await kvJson(env, 'dig:current', null);
+  if (!st || st.week !== week) {
+    if (cur && cur.week === week && !force) return 'ready';
+    if (!force && !inBuildWindow(now)) return 'waiting';
+    const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
+    st = { week, steps: planSteps(cfg, taste, status), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
+  } else if (st.done) {
+    if (!force) return 'ready';
+    const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
+    st = { week, steps: planSteps(cfg, taste, status), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
+  }
+  // Save before heavy work, so a step that keeps failing is skipped after two tries.
+  st.attempts = (st.attempts || 0) + 1;
+  if (st.attempts > 2 && st.steps.length) { st.steps.shift(); st.attempts = 1; }
+  await kvPut(env, 'dig:state', st);
+  while (st.steps.length && ctx.used < ctx.budget - 4) {
+    const step = st.steps[0];
+    try { await runStep(env, ctx, st, step); } catch (e) { status.lastError = String(e.message || e).slice(0, 200); }
+    st.steps.shift(); st.attempts = 0;
+    const keys = Object.keys(st.cand); if (keys.length > 900) keys.slice(0, keys.length - 900).forEach(k => delete st.cand[k]);
+  }
+  if (!st.steps.length) return 'built ' + await finishDig(env, cfg, st);
+  await kvPut(env, 'dig:state', st);
+  return 'building, ' + st.steps.length + ' steps left';
+}
+async function runAuto(env, opts) {
+  if (!env.CRATE) return { error: 'no storage' };
+  const cfg = await kvJson(env, 'auto:config', null);
+  if (!cfg) return { skipped: 'no settings yet' };
+  const ctx = { used: 0, budget: opts.budget || 40 };
+  const status = await kvJson(env, 'auto:status', {});
+  const out = {};
+  try { await syncLikes(env, cfg, ctx, status); out.likes = status.likesLast || 0; } catch (e) { status.lastError = 'Likes: ' + String(e.message || e).slice(0, 200); }
+  try { await syncApple(env, cfg, ctx, status); } catch (e) { status.lastError = 'Apple: ' + String(e.message || e).slice(0, 200); }
+  try { out.dig = await runDig(env, cfg, ctx, status, !!opts.force); } catch (e) { status.lastError = 'Dig: ' + String(e.message || e).slice(0, 200); }
+  status.lastRun = new Date().toISOString(); out.requests = ctx.used;
+  await kvPut(env, 'auto:status', status);
+  return out;
 }

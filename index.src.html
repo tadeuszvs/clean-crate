@@ -56,6 +56,30 @@ ul { padding: 0; list-style: none; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* weekly dig */
+.wk-head { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.wk-goal { display: flex; align-items: center; gap: 12px; }
+.wk-goal .progress { flex: 1 1 auto; }
+.wk-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-top: 1px solid var(--line); }
+.wk-card:first-child { border-top: 0; }
+.wk-card.now { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.wk-row { display: flex; gap: 14px; align-items: center; }
+.wk-row img, .wk-row .cover-ph { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; flex: 0 0 auto; background: var(--line); }
+.wk-why { font-size: 13px; color: var(--muted); }
+.wk-acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.wk-acts button, .wk-acts .btn { flex: 1 1 96px; padding: 13px 14px; font-size: 15.5px; border-radius: 13px; }
+.wk-keep { background: var(--good); color: #FFFFFF; border-color: var(--good); }
+.wk-skip { background: transparent; color: var(--ink); border-color: var(--line); }
+.wk-player iframe { width: 100%; height: 120px; border: 0; border-radius: 12px; display: block; }
+.wk-player audio { width: 100%; }
+.wk-verdict { font-weight: 700; font-size: 13px; }
+.wk-verdict.keep { color: var(--good); } .wk-verdict.skip { color: var(--muted); }
+.wk-settings { margin-top: 22px; }
+.wk-settings summary { cursor: pointer; font-weight: 700; font-family: var(--display); font-size: 17px; }
+.wk-settings label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 14.5px; }
+.wk-settings textarea { min-height: 88px; font-size: 15px; }
+.wk-settings input[type="text"] { font-size: 15px; flex: none; width: 100%; }
+
 /* frame */
 .top { max-width: 760px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top)) 20px 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .logo { font-family: var(--display); font-weight: 700; font-size: 22px; letter-spacing: -0.02em; }
@@ -254,6 +278,40 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 </header>
 
 <main>
+  <!-- WEEKLY -->
+  <section class="view" id="view-weekly" aria-labelledby="h-weekly" hidden>
+    <div class="wk-head">
+      <h2 id="h-weekly">This week's dig</h2>
+      <p class="hint" id="wk-sub">Loading…</p>
+      <div class="wk-goal" id="wk-goal" hidden>
+        <div class="progress" aria-hidden="true"><span id="wk-bar"></span></div>
+        <span class="hint" id="wk-goal-text"></span>
+      </div>
+    </div>
+    <div class="chips" id="wk-filters" role="group" aria-label="Show" style="margin-bottom: 14px"></div>
+    <div class="list" id="wk-list" hidden></div>
+    <p class="empty" id="wk-empty" hidden></p>
+    <div class="row" style="margin-top: 14px">
+      <button class="ghost" type="button" id="wk-build">Build a fresh dig now</button>
+      <span class="hint" id="wk-build-status" aria-live="polite"></span>
+    </div>
+    <details class="sync wk-settings" id="wk-settings">
+      <summary>Dig settings</summary>
+      <p class="hint">New likes on SoundCloud and new songs in these Apple Music playlists go into your crate on their own, every hour. The dig is built Saturday night and ready Sunday morning.</p>
+      <label>Your SoundCloud profile link
+        <input type="text" id="wk-sc" placeholder="https://soundcloud.com/your-name" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <label>Apple Music playlists to watch (one share link per line)
+        <textarea id="wk-apple" placeholder="https://music.apple.com/us/playlist/…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+      </label>
+      <label>Artists to dig from (comma between names)
+        <input type="text" id="wk-seeds" placeholder="Oppidan, MPH, efan" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <div class="row"><button class="primary" type="button" id="wk-save">Save settings</button><span class="hint" id="wk-save-status" aria-live="polite"></span></div>
+      <p class="hint" id="wk-health"></p>
+    </details>
+  </section>
+
   <!-- DIG -->
   <section class="view" id="view-dig" aria-labelledby="h-dig">
     <h1 class="sr" id="h-dig">Dig</h1>
@@ -388,6 +446,9 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 </main>
 
 <nav class="tabs" aria-label="Sections">
+  <button class="tab" type="button" data-view="weekly">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M9 15.2l2 2 4-4.2"/></svg>Weekly<span class="badge" id="wk-badge" hidden></span>
+  </button>
   <button class="tab" type="button" data-view="dig" aria-current="page">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Dig
   </button>

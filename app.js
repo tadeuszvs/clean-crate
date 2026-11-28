@@ -99,7 +99,7 @@
   }
 
   /* =========================================================== tabs */
-  var VIEWS = ['dig', 'crate', 'check'];
+  var VIEWS = ['weekly', 'dig', 'crate', 'check'];
   function show(view, push) {
     if (VIEWS.indexOf(view) < 0) view = 'dig';
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== view; });
@@ -107,6 +107,7 @@
     if (push !== false && location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch (e) { location.hash = view; } }
     if (view === 'crate') renderCrate();
     if (view === 'check') redraw();
+    if (view === 'weekly') Weekly.show();
     window.scrollTo(0, 0);
   }
   [].forEach.call(document.querySelectorAll('.tab'), function (t) { t.addEventListener('click', function () { show(t.dataset.view); }); });
@@ -156,7 +157,7 @@
 
   function group(i) {
     if (i.status === 'got') return 'got';
-    if (i.found === 'pending') return 'pending';
+    if (i.found === 'pending' || i.found === 'queued') return 'pending';
     if (i.found === 'error') return 'error';
     if (i.found === 'none') return 'none';
     if (i.best && i.best.free) return 'free';
@@ -179,6 +180,7 @@
       state.items = Core.mergeCrates(state.items, d.items || []);
       saveLocal(); renderBadge(); if (!$('view-crate').hidden) renderCrate(); renderRecent();
       setDot('Synced', 'ok');
+      processQueued(); Weekly.refresh();
     }).catch(function () { setDot('Sync offline, saved here', 'bad'); });
   }
   function kvPush() {
@@ -199,7 +201,7 @@
     renderSync();
     return kvPull().then(kvPush);
   }
-  function stopKv() { lsSet(LS_SYNC, null); remote = { mode: 'local' }; setDot('This device'); renderSync(); }
+  function stopKv() { lsSet(LS_SYNC, null); remote = { mode: 'local' }; setDot('This device'); renderSync(); Weekly.render(); }
   function joinFromText(text) {
     var m = String(text || '').match(/sync-([A-Za-z0-9_-]{24,64})/);
     if (!m) { $('sync-text').textContent = 'That doesn’t look like a Clean Crate sync link.'; return false; }
@@ -1306,6 +1308,212 @@
     var saved = lsGet(LS_SYNC);
     if (saved) startKv(saved); else renderSync();
   }
+  /* =========================================================== crate items added by the helper (likes, playlists) */
+  var queuedBusy = false;
+  function processQueued() {
+    if (queuedBusy) return;
+    var list = liveItems().filter(function (i) { return i.found === 'queued'; });
+    if (!list.length) return;
+    queuedBusy = true;
+    var n = 0;
+    (function next() {
+      if (n >= list.length) { queuedBusy = false; return; }
+      var it = list[n++];
+      lookupItem(it, { apple: false }).catch(function () {}).then(function () { return sleep(400); }).then(next);
+    })();
+  }
+
+  /* =========================================================== weekly dig */
+  var Weekly = (function () {
+    var W = { dig: null, building: null, filter: 'todo', open: null, loaded: false, busy: false, cfg: null, status: null };
+    function api(path, opts) {
+      if (remote.mode !== 'kv' || !remote.key) return Promise.reject(new Error('nosync'));
+      return fetch(Core.HELPER + path + (path.indexOf('?') < 0 ? '?' : '&') + 'key=' + encodeURIComponent(remote.key), Object.assign({ cache: 'no-store' }, opts || {}))
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; throw e; } return j; }); });
+    }
+    function verdictOf(t) { return W.dig && W.dig.verdicts ? W.dig.verdicts[t.id] || null : null; }
+    function weekLabel(w) { try { return new Date(w + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { return w; } }
+    function ago(iso) { if (!iso) return 'never'; var m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 2 ? 'just now' : m < 90 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; }
+
+    function load() {
+      return Promise.all([api('dig'), api('auto')]).then(function (res) {
+        W.dig = res[0].dig; W.building = res[0].building; W.cfg = res[1].config; W.status = res[1].status; W.loaded = true; W.err = null;
+        render(); fillSettings();
+      }).catch(function (e) { W.loaded = true; W.err = e; render(); });
+    }
+    function fillSettings() {
+      var c = W.cfg || {};
+      if (document.activeElement !== $('wk-sc')) $('wk-sc').value = c.soundcloud || '';
+      if (document.activeElement !== $('wk-apple')) $('wk-apple').value = (c.apple || []).join('\n');
+      if (document.activeElement !== $('wk-seeds')) $('wk-seeds').value = (c.seeds && c.seeds.length ? c.seeds : ['Oppidan', 'MPH', 'efan']).join(', ');
+      var s = W.status || {}, bits = [];
+      if (c.soundcloud) bits.push('SoundCloud likes checked ' + ago(s.likesAt) + (s.likesAdded ? ', ' + s.likesAdded + ' added so far' : ''));
+      if (c.apple && c.apple.length) bits.push('Apple Music playlists checked ' + ago(s.appleAt) + (s.appleAdded ? ', ' + s.appleAdded + ' added so far' : ''));
+      if (s.lastError) bits.push('Last problem: ' + s.lastError);
+      $('wk-health').textContent = bits.join('. ') + (bits.length ? '.' : '');
+      if (!W.cfg) $('wk-settings').open = true;
+    }
+    function counts() {
+      var c = { todo: 0, keep: 0, skip: 0, all: 0 };
+      (W.dig && W.dig.tracks || []).forEach(function (t) { var v = verdictOf(t); c.all++; if (v === 'keep') c.keep++; else if (v === 'skip') c.skip++; else c.todo++; });
+      return c;
+    }
+    function renderBadgeW() {
+      var b = $('wk-badge'), c = counts();
+      b.hidden = !c.todo; b.textContent = String(c.todo);
+    }
+    function render() {
+      renderBadgeW();
+      var list = $('wk-list'), empty = $('wk-empty');
+      list.textContent = ''; $('wk-filters').textContent = '';
+      $('wk-build').hidden = remote.mode !== 'kv';
+      if (remote.mode !== 'kv') {
+        $('wk-sub').textContent = remote.mode === 'claude' ? 'The weekly dig lives on tadeuszvs.github.io/clean-crate. Open it there with crate sync on.' : 'Turn on crate sync in the Crate tab first. The weekly dig and the automatic likes need it.';
+        list.hidden = true; empty.hidden = true; $('wk-goal').hidden = true; $('wk-settings').hidden = true; return;
+      }
+      $('wk-settings').hidden = false;
+      if (!W.loaded) { $('wk-sub').textContent = 'Loading…'; return; }
+      if (W.err && W.err.status !== 409) { $('wk-sub').textContent = 'Could not reach the helper (' + W.err.message + '). Pull down to try again.'; return; }
+      var d = W.dig;
+      if (!d || !d.tracks || !d.tracks.length) {
+        $('wk-sub').textContent = W.building ? 'Building this week’s dig: ' + W.building.found + ' candidates so far.' : !W.cfg ? 'Add your SoundCloud link below and save. Your first dig is built Saturday night.' : 'No dig yet. It is built Saturday night and ready Sunday morning, or tap “Build a fresh dig now”.';
+        list.hidden = true; empty.hidden = true; $('wk-goal').hidden = true; return;
+      }
+      var c = counts();
+      $('wk-sub').textContent = 'Week of ' + weekLabel(d.week) + ' · ' + d.tracks.length + ' tracks picked from ' + (d.pool || d.tracks.length) + ' candidates';
+      $('wk-goal').hidden = false;
+      $('wk-bar').style.width = Math.min(100, c.keep / 4 * 100) + '%';
+      $('wk-goal-text').textContent = c.keep + ' kept · goal 3–4 · ' + c.todo + ' to go';
+      [['todo', 'To review'], ['keep', 'Kept'], ['skip', 'Skipped'], ['all', 'All']].forEach(function (f) {
+        var b = el('button', 'chip'); b.type = 'button'; b.setAttribute('aria-pressed', W.filter === f[0] ? 'true' : 'false');
+        b.appendChild(document.createTextNode(f[1] + ' ')); b.appendChild(el('span', 'n', String(c[f[0]])));
+        b.addEventListener('click', function () { W.filter = f[0]; render(); });
+        $('wk-filters').appendChild(b);
+      });
+      var shown = d.tracks.filter(function (t) { var v = verdictOf(t); return W.filter === 'all' || (W.filter === 'todo' ? !v : v === W.filter); });
+      list.hidden = !shown.length; empty.hidden = !!shown.length;
+      empty.textContent = W.filter === 'todo' ? 'All done for this week. Your keepers are in the crate, and the next dig lands Sunday.' : 'Nothing here.';
+      shown.forEach(function (t) { list.appendChild(card(t)); });
+    }
+    function card(t) {
+      var v = verdictOf(t);
+      var box = el('div', 'wk-card' + (W.open === t.id ? ' now' : ''));
+      var row = el('div', 'wk-row');
+      row.appendChild(cover(t.art, ''));
+      var m = el('div', 'item-main');
+      m.appendChild(el('span', 'item-top', (t.artist ? t.artist + ' – ' : '') + t.title));
+      var meta = el('div', 'track-meta');
+      if (t.bpm) meta.appendChild(el('span', 'pill', t.bpm + ' BPM'));
+      if (t.key) meta.appendChild(el('span', null, t.key));
+      if (t.free) meta.appendChild(el('span', 'pill ok', 'Free download'));
+      if (t.price) meta.appendChild(el('span', 'pill', t.price));
+      meta.appendChild(el('span', null, t.src === 'bp' ? 'Beatport' : 'SoundCloud'));
+      if (t.pick === 'wildcard') meta.appendChild(el('span', 'tag tag-muted', 'wildcard'));
+      if (v) meta.appendChild(el('span', 'wk-verdict ' + v, v === 'keep' ? 'Kept' : 'Skipped'));
+      m.appendChild(meta);
+      var why = (t.via || []).slice(0, 3).join(' · ');
+      if (why) m.appendChild(el('span', 'wk-why', why.charAt(0).toUpperCase() + why.slice(1)));
+      row.appendChild(m);
+      box.appendChild(row);
+      if (W.open === t.id) box.appendChild(player(t));
+      var acts = el('div', 'wk-acts');
+      var play = el('button', 'secondary', W.open === t.id ? 'Close' : 'Listen'); play.type = 'button';
+      play.addEventListener('click', function () { W.open = W.open === t.id ? null : t.id; render(); });
+      acts.appendChild(play);
+      var keep = el('button', 'wk-keep', v === 'keep' ? 'Kept ✓' : 'Keep'); keep.type = 'button';
+      keep.addEventListener('click', function () { decide(t, v === 'keep' ? null : 'keep'); });
+      var skip = el('button', 'wk-skip', v === 'skip' ? 'Skipped' : 'Skip'); skip.type = 'button';
+      skip.addEventListener('click', function () { decide(t, v === 'skip' ? null : 'skip'); });
+      acts.appendChild(keep); acts.appendChild(skip);
+      box.appendChild(acts);
+      return box;
+    }
+    var scApi = null;
+    function loadScApi() {
+      if (scApi) return scApi;
+      scApi = new Promise(function (res, rej) { var s = document.createElement('script'); s.src = 'https://w.soundcloud.com/player/api.js'; s.onload = function () { res(window.SC); }; s.onerror = rej; document.head.appendChild(s); });
+      return scApi;
+    }
+    function player(t) {
+      var wrap = el('div', 'wk-player');
+      if (t.src === 'bp' && t.preview) {
+        var a = el('audio'); a.controls = true; a.autoplay = true; a.preload = 'auto'; a.src = t.preview; wrap.appendChild(a);
+        wrap.appendChild(el('p', 'hint', 'Beatport plays a 2-minute preview.'));
+        return wrap;
+      }
+      var f = document.createElement('iframe');
+      f.allow = 'autoplay'; f.title = 'Player for ' + t.title;
+      f.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(t.url) + '&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&show_teaser=false&visual=false&color=%233a38e8';
+      wrap.appendChild(f);
+      var r = el('div', 'row'); r.style.marginTop = '8px';
+      [['Jump to the drop', 0.33], ['+30 s', 30]].forEach(function (x) {
+        var b = el('button', 'ghost', x[0]); b.type = 'button';
+        b.addEventListener('click', function () {
+          loadScApi().then(function (SC) {
+            var w = SC.Widget(f);
+            if (x[1] < 1) w.getDuration(function (ms) { w.seekTo(ms * x[1]); w.play(); });
+            else w.getPosition(function (ms) { w.seekTo(ms + 30000); w.play(); });
+          }).catch(function () {});
+        });
+        r.appendChild(b);
+      });
+      r.appendChild(link('ghost', 'Open in SoundCloud', t.url));
+      wrap.appendChild(r);
+      return wrap;
+    }
+    function decide(t, verdict) {
+      var prev = verdictOf(t);
+      W.dig.verdicts = W.dig.verdicts || {};
+      if (verdict) W.dig.verdicts[t.id] = verdict; else delete W.dig.verdicts[t.id];
+      var q = (t.artist ? t.artist + ' - ' : '') + t.title;
+      if (verdict === 'keep') {
+        var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: t.title, cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
+        commit(it); lookupItem(it, { apple: false }).catch(function () {});
+      } else if (prev === 'keep') {
+        var ex = liveItems().filter(function (i) { return i.digId === t.id && i.status !== 'got'; })[0];
+        if (ex) removeItem(ex);
+      }
+      if (verdict && W.open === t.id) {
+        var todo = W.dig.tracks.filter(function (x) { return !verdictOf(x); });
+        W.open = todo.length ? todo[0].id : null;
+      }
+      render();
+      api('dig/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: t.id, verdict: verdict }) })
+        .catch(function () { setDot('Could not save that choice', 'bad'); });
+    }
+    function build() {
+      if (W.busy) return;
+      if (W.dig && W.dig.tracks && W.dig.tracks.length && counts().todo && !confirm('Replace this week’s dig with a fresh one? Tracks you have not reviewed yet will not come back.')) return;
+      W.busy = true; $('wk-build').disabled = true;
+      var rounds = 0;
+      (function step() {
+        $('wk-build-status').textContent = rounds ? 'Still digging… (' + rounds + ')' : 'Digging through SoundCloud and Beatport…';
+        api('dig/run', { method: 'POST' }).then(function (j) {
+          rounds++;
+          if (j.done || rounds > 8) { $('wk-build-status').textContent = j.done ? 'Done.' : 'Taking a while. It will finish on its own within the hour.'; W.busy = false; $('wk-build').disabled = false; W.filter = 'todo'; load(); return; }
+          step();
+        }).catch(function (e) { $('wk-build-status').textContent = e.status === 409 ? 'Save your settings first.' : 'Something went wrong: ' + e.message; W.busy = false; $('wk-build').disabled = false; });
+      })();
+    }
+    $('wk-build').addEventListener('click', build);
+    $('wk-save').addEventListener('click', function () {
+      var body = {
+        soundcloud: $('wk-sc').value.trim(),
+        apple: $('wk-apple').value.split(/\s+/).filter(function (s) { return /^https:\/\/music\.apple\.com\//.test(s); }),
+        seeds: $('wk-seeds').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+      };
+      if (body.soundcloud && !/^https:\/\/(m\.|on\.)?soundcloud\.com\/[^\/\s]+/.test(body.soundcloud)) { $('wk-save-status').textContent = 'That doesn’t look like a SoundCloud profile link.'; return; }
+      $('wk-save-status').textContent = 'Saving…';
+      api('auto', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (j) { W.cfg = j.config; $('wk-save-status').textContent = 'Saved. Likes are checked every hour.'; fillSettings(); if (!W.dig) render(); })
+        .catch(function (e) { $('wk-save-status').textContent = 'Could not save: ' + e.message; });
+    });
+    return {
+      show: function () { render(); load(); },
+      refresh: function () { if (!$('view-weekly').hidden || !W.loaded) load(); },
+      render: render
+    };
+  })();
   var startView = location.hash.slice(1);
   show(VIEWS.indexOf(startView) >= 0 ? startView : 'dig', false);
   initStore();
