@@ -1886,13 +1886,14 @@ canvas.spec { width: 100%; height: 170px; display: block; }
   });
 
   /* =========================================================== crate view */
-  var FILTERS = [['all', 'All'], ['buy', 'To buy'], ['free', 'Free'], ['got', 'Got it'], ['none', 'Not found'], ['upgrade', 'Upgrades']];
+  var FILTERS = [['needs', 'Needs you'], ['all', 'All'], ['buy', 'To buy'], ['free', 'Free'], ['got', 'Got it'], ['none', 'Not found'], ['upgrade', 'Upgrades']];
   function inFilter(i, f) {
     var g = group(i);
     if (f === 'all') return true;
     if (f === 'buy') return g === 'buy' || g === 'check' || g === 'pending';
     if (f === 'none') return g === 'none' || g === 'error';
-    if (f === 'upgrade') return i.from === 'upgrade';
+    if (f === 'upgrade') return i.from === 'upgrade' || (i.libraryGrade === 'low' && g !== 'got');
+    if (f === 'needs') return !!i.needsYou && g !== 'got';
     return g === f;
   }
   function camSortKey(c) { var m = String(c || '').match(/^(\d+)([AB])$/); return m ? (+m[1]) * 2 + (m[2] === 'B' ? 1 : 0) : 999; }
@@ -1906,7 +1907,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     });
   }
   function renderBadge() {
-    var n = liveItems().filter(function (i) { var g = group(i); return g === 'buy' || g === 'free' || g === 'check'; }).length;
+    var n = liveItems().filter(function (i) { var g = group(i); return g === 'buy' || g === 'free' || g === 'check' || (i.needsYou && g !== 'got'); }).length;
     var b = $('crate-badge'); b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
   }
   function renderTotals(items) {
@@ -1922,7 +1923,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     var box = $('filters'); box.textContent = '';
     FILTERS.forEach(function (f) {
       var n = items.filter(function (i) { return inFilter(i, f[0]); }).length;
-      if (f[0] === 'upgrade' && !n) return;
+      if ((f[0] === 'upgrade' || f[0] === 'needs') && !n) { if (state.filter === f[0]) state.filter = 'all'; return; }
       var b = el('button', 'chip'); b.type = 'button';
       b.setAttribute('aria-pressed', String(state.filter === f[0]));
       b.appendChild(document.createTextNode(f[1])); b.appendChild(el('span', 'n', String(n)));
@@ -1957,6 +1958,10 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     if (i.camelot) { var c = el('span', 'pill cam', i.camelot); c.title = i.keyName || ''; meta.appendChild(c); }
     if (i.keyName) meta.appendChild(el('span', null, i.keyName));
     if (i.from === 'upgrade' && i.file) meta.appendChild(el('span', null, 'Replaces ' + i.file));
+    if (i.needsYou && g !== 'got') {
+      var ny = el('span', 'tag tag-bad', 'needs you'); meta.appendChild(ny);
+      meta.appendChild(el('span', null, i.needsYou.step || 'One step needs you'));
+    }
     if (i.libraryFile && i.libraryGrade === 'low' && g !== 'got') meta.appendChild(el('span', 'tag tag-warn', 'low-quality copy in your library'));
     if (i.libraryFile && g === 'got') meta.appendChild(el('span', null, 'In Rekordbox Assets: ' + i.libraryFile));
     if (anchor && anchor !== i) {
@@ -1967,7 +1972,13 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     main.appendChild(meta);
     var acts = el('div', 'track-acts');
     var url = i.best ? i.best.url : i.lead ? i.lead.url : null;
-    if (url && g !== 'got') acts.appendChild(link('btn secondary', g === 'free' ? 'Download' : 'Open', url));
+    if (i.needsYou && i.needsYou.url && g !== 'got') {
+      acts.appendChild(link('btn primary', 'Do this step', i.needsYou.url));
+      var done = el('button', 'ghost', 'Done it'); done.type = 'button';
+      done.addEventListener('click', function () { delete i.needsYou; commit(i); });
+      acts.appendChild(done);
+    } else if (url && g !== 'got') acts.appendChild(link('btn secondary', g === 'free' ? 'Download' : 'Open', url));
+
     if ((i.camelot || i.bpm) && (!anchor || anchor !== i)) {
       var mix = el('button', 'ghost', 'Mixes with'); mix.type = 'button';
       mix.addEventListener('click', function () { state.mix = i.id; renderCrate(); window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' }); });
