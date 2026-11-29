@@ -115,7 +115,7 @@
 
   /* =========================================================== crate data */
   var LS = 'clean-crate-v2', LS1 = 'clean-crate-v1', LS_SYNC = 'clean-crate-sync';
-  var state = { items: [], filter: 'all', sort: 'new', mix: null, sel: {}, undo: null };
+  var state = { items: [], filter: 'all', sort: 'genre', mix: null, sel: {}, undo: null };
   var remote = { mode: 'local', col: null, key: null, timer: null, pending: false };
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -154,6 +154,15 @@
     if (!$('view-crate').hidden) renderCrate();
   }
   function removeItem(item) { item.deleted = true; commit(item); }
+  /* A track leaves the crate once a Club ready or Good enough copy is in Rekordbox Assets. */
+  function autoClean() {
+    var n = 0;
+    state.items.forEach(function (i) {
+      if (!i.deleted && i.status === 'got' && (i.libraryGrade === 'good' || i.libraryGrade === 'fine')) { i.deleted = true; i.cleanedAt = Date.now(); i.updatedAt = Date.now(); n++; }
+    });
+    if (n) { saveLocal(); if (remote.mode === 'kv') schedulePush(); }
+    return n;
+  }
 
   function group(i) {
     if (i.status === 'got') return 'got';
@@ -178,6 +187,7 @@
   function kvPull() {
     return kvGet().then(function (d) {
       state.items = Core.mergeCrates(state.items, d.items || []);
+      autoClean();
       saveLocal(); renderBadge(); if (!$('view-crate').hidden) renderCrate(); renderRecent();
       setDot('Synced', 'ok');
       processQueued(); Weekly.refresh();
@@ -694,6 +704,26 @@
     if (f === 'needs') return !!i.needsYou && g !== 'got';
     return g === f;
   }
+  var GENRES = [
+    ['Speed Garage', /speed ?garage/],
+    ['Bassline', /bassline|niche/],
+    ['UK Garage', /garage|ukg|2 ?step|uk ?funky|4x4/],
+    ['Drum & Bass', /drum ?(and|&|n|'n') ?bass|\bdnb\b|jungle|liquid/],
+    ['Dubstep & 140', /dubstep|\b140\b|grime|uk ?bass|riddim|bass ?music/],
+    ['House & Techno', /house|techno|\btech\b|disco|dance|edm|electronic|club/],
+    ['Latin', /reggaeton|latin|dembow|baile|cumbia/],
+    ['Hip-Hop & Rap', /hip ?hop|\brap\b|trap|drill|r&b|rnb|plugg|cloud/]
+  ];
+  function genreOf(i) {
+    var hay = ((i.genre || '') + ' ' + (i.tags || []).join(' ')).toLowerCase();
+    for (var n = 0; n < GENRES.length; n++) if (hay.trim() && GENRES[n][1].test(hay)) return GENRES[n][0];
+    var t = (i.q || '').toLowerCase();
+    for (var m = 0; m < 3; m++) if (GENRES[m][1].test(t)) return GENRES[m][0];
+    if (i.from === 'apple music playlist') return 'UK Garage';
+    if (i.bpm && i.bpm >= 128 && i.bpm <= 142) return 'UK Garage';
+    return hay.trim() ? 'Other' : 'Unsorted';
+  }
+  var GENRE_ORDER = ['UK Garage', 'Speed Garage', 'Bassline', 'Dubstep & 140', 'Drum & Bass', 'House & Techno', 'Latin', 'Hip-Hop & Rap', 'Other', 'Unsorted'];
   function camSortKey(c) { var m = String(c || '').match(/^(\d+)([AB])$/); return m ? (+m[1]) * 2 + (m[2] === 'B' ? 1 : 0) : 999; }
   function sorted(items) {
     var s = state.sort;
@@ -701,6 +731,7 @@
       if (s === 'price') { var pa = group(a) === 'free' ? 0 : a.best && a.best.priceValue != null ? a.best.priceValue : 1e9, pb = group(b) === 'free' ? 0 : b.best && b.best.priceValue != null ? b.best.priceValue : 1e9; return pa - pb; }
       if (s === 'bpm') return (a.bpm || 1e9) - (b.bpm || 1e9);
       if (s === 'key') return camSortKey(a.camelot) - camSortKey(b.camelot) || (a.bpm || 0) - (b.bpm || 0);
+      if (s === 'genre') return GENRE_ORDER.indexOf(genreOf(a)) - GENRE_ORDER.indexOf(genreOf(b)) || (b.added || 0) - (a.added || 0);
       return (b.added || 0) - (a.added || 0);
     });
   }
@@ -819,7 +850,14 @@
     var live = {}; items.forEach(function (i) { live[i.id] = 1; });
     Object.keys(state.sel).forEach(function (id) { if (!live[id]) delete state.sel[id]; });
     state.shownIds = shown.map(function (i) { return i.id; });
-    shown.forEach(function (i) { list.appendChild(trackRow(i, anchor)); });
+    var lastG = null;
+    shown.forEach(function (i) {
+      if (!anchor && state.sort === 'genre') {
+        var g = genreOf(i);
+        if (g !== lastG) { lastG = g; var cnt = shown.filter(function (x) { return genreOf(x) === g; }).length; list.appendChild(el('div', 'genre-head', g + ' · ' + cnt)); }
+      }
+      list.appendChild(trackRow(i, anchor));
+    });
     renderSelbar();
     $('crate-list').hidden = !shown.length;
     $('crate-empty').hidden = !!shown.length;

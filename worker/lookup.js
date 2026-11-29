@@ -575,6 +575,10 @@ async function autoRoute(request, url, env, cors) {
     const st = await kvJson(env, 'dig:state', null);
     return json({ dig: cur, building: st && !st.done ? { week: st.week, left: st.steps.length, found: Object.keys(st.cand || {}).length } : null }, 200, nc);
   }
+  if (url.pathname === '/auto/genres' && request.method === 'POST') {
+    const out = await fillGenres(env, cfg);
+    return json({ ok: true, ...out }, 200, nc);
+  }
   if (url.pathname === '/auto/backfill' && request.method === 'POST') {
     const out = await backfill(env, cfg);
     return json({ ok: true, ...out }, 200, nc);
@@ -710,7 +714,7 @@ async function syncLikes(env, cfg, ctx, status) {
   // Remember recent likes for "related tracks" in the dig.
   status.recentLikes = (j.collection || []).map(r => r.track && r.track.id).filter(Boolean).slice(0, 12);
   // On the very first run, only the 15 newest likes go to the crate, so an old likes list does not flood it.
-  const toAdd = (first ? fresh.slice(0, 15) : fresh).map(t => crateItem('sc' + t.scid, t.artist, t.title, 'soundcloud like', { soundcloud: t.url, cover: t.art }));
+  const toAdd = (first ? fresh.slice(0, 15) : fresh).map(t => crateItem('sc' + t.scid, t.artist, t.title, 'soundcloud like', { soundcloud: t.url, cover: t.art, genre: t.genre || null, tags: (t.tags || []).slice(0, 6) }));
   const added = await addToCrate(env, cfg.crateId, toAdd);
   await Promise.all([kvPut(env, 'auto:seen', seen), kvPut(env, 'auto:taste', taste)]);
   status.likesAt = new Date().toISOString(); status.likesAdded = (status.likesAdded || 0) + added; status.likesLast = added;
@@ -954,7 +958,7 @@ async function backfill(env, cfg) {
         const t = scTrack(row.track);
         if (!t) continue;
         likesSeen++; seen.ids[t.id] = 1;
-        items.push(crateItem('sc' + t.scid, t.artist, t.title, 'soundcloud like', { soundcloud: t.url, cover: t.art }));
+        items.push(crateItem('sc' + t.scid, t.artist, t.title, 'soundcloud like', { soundcloud: t.url, cover: t.art, genre: t.genre || null, tags: (t.tags || []).slice(0, 6) }));
       }
       if (j.next_href) { const u = new URL(j.next_href); path = u.pathname + '?' + [...u.searchParams].filter(([k]) => k !== 'client_id').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'); params = {}; } else path = null;
     }
@@ -975,4 +979,25 @@ async function backfill(env, cfg) {
   const added = await addToCrate(env, cfg.crateId, items);
   await kvPut(env, 'auto:seen', seen);
   return { likesSeen, likePages: pages, moreLikes: more, appleSeen, added };
+}
+
+/* ---------- genres for crate tracks that came from SoundCloud (50 tracks per request) ---------- */
+async function fillGenres(env, cfg) {
+  const ctx = { used: 0, budget: 40 };
+  const stored = await kvJson(env, cfg.crateId, { items: [] });
+  const todo = (stored.items || []).filter(i => !i.deleted && /^sc\d+$/.test(i.id) && i.genre == null);
+  let filled = 0;
+  for (let k = 0; k < todo.length && ctx.used < 30; k += 50) {
+    const batch = todo.slice(k, k + 50);
+    const list = await sc(env, ctx, '/tracks', { ids: batch.map(i => i.id.slice(2)).join(',') });
+    const byId = {}; (Array.isArray(list) ? list : (list.collection || [])).forEach(t => { if (t && t.id) byId[t.id] = t; });
+    batch.forEach(i => {
+      const t = byId[i.id.slice(2)];
+      i.genre = t ? (t.genre || '') : '';
+      if (t) i.tags = tagList(t.tag_list).slice(0, 6);
+      i.updatedAt = Date.now(); filled++;
+    });
+  }
+  if (filled) await kvPut(env, cfg.crateId, { items: stored.items, savedAt: new Date().toISOString() });
+  return { filled, left: Math.max(0, todo.length - filled) };
 }
