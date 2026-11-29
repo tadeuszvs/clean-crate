@@ -160,7 +160,7 @@ function norm(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 }
-const SAME_SONG = /^(clean|explicit|dirty|original|original mix|album version|single version)$/;
+const SAME_SONG = /^(clean|explicit|dirty|original|original mix|album version|single version|extended|extended mix|extended version|radio edit)$/;
 const VERSION_WORDS = /\b(remix(ed)?|edit|mix|dub|vip|bootleg|rework|refix|flip|instrumental|acapella|a cappella|version|extended|radio|clean|explicit|live|remaster(ed)?|sped up|slowed|mashup|blend)\b/;
 
 function splitQuery(q) {
@@ -467,13 +467,14 @@ function pickBest(sources) {
     const s = sources[store];
     if (!s || !s.items) continue;
     for (const it of s.items) {
-      if (it.match === 'possible' || it.available === false) continue;
+      // Only the song that was asked for: no flips, edits, remixes or bootlegs unless the search names them.
+      if (it.match === 'possible' || it.match === 'version' || it.available === false) continue;
       if (it.free) cands.push({ store, item: it, cost: 0 });
       else if (it.price && (!it.price.currency || it.price.currency === 'USD')) cands.push({ store, item: it, cost: it.price.value });
     }
   }
   if (!cands.length) {
-    const sc = (sources.soundcloud && sources.soundcloud.items || []).filter(it => it.free && it.score >= 7)[0];
+    const sc = (sources.soundcloud && sources.soundcloud.items || []).filter(it => it.free && it.score >= 9)[0];
     return sc ? { store: 'soundcloud', title: sc.cleanTitle || sc.title, artist: sc.artist, url: sc.freeUrl, free: true, price: null, quality: sc.quality, match: sc.match, via: sc.how } : null;
   }
   const tier = c => (c.item.score >= 9 ? 0 : 1);
