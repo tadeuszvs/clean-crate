@@ -29,7 +29,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/sync') return sync(request, url, env, cors);
     if (url.pathname === '/suggest') return suggest(url, ctx, cors);
-    if (url.pathname === '/auto' || url.pathname.startsWith('/dig')) return autoRoute(request, url, env, cors);
+    if (url.pathname.startsWith('/auto') || url.pathname.startsWith('/dig')) return autoRoute(request, url, env, cors);
     const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
     if (!q) return json({ error: 'Add ?q=Artist - Title' }, 400, cors);
 
@@ -575,6 +575,10 @@ async function autoRoute(request, url, env, cors) {
     const st = await kvJson(env, 'dig:state', null);
     return json({ dig: cur, building: st && !st.done ? { week: st.week, left: st.steps.length, found: Object.keys(st.cand || {}).length } : null }, 200, nc);
   }
+  if (url.pathname === '/auto/backfill' && request.method === 'POST') {
+    const out = await backfill(env, cfg);
+    return json({ ok: true, ...out }, 200, nc);
+  }
   if (url.pathname === '/dig/run' && request.method === 'POST') {
     const out = await runAuto(env, { budget: 40, force: true });
     const st = await kvJson(env, 'dig:state', null);
@@ -929,4 +933,46 @@ async function runAuto(env, opts) {
   status.lastRun = new Date().toISOString(); out.requests = ctx.used;
   await kvPut(env, 'auto:status', status);
   return out;
+}
+
+/* ---------- one-time backfill: every SoundCloud like and every playlist track, not just the newest ---------- */
+async function backfill(env, cfg) {
+  const ctx = { used: 0, budget: 45 };
+  const seen = await kvJson(env, 'auto:seen', { ids: {} });
+  const items = [];
+  let likesSeen = 0, pages = 0, more = false;
+  if (cfg.soundcloud) {
+    if (!cfg.scUserId) {
+      const u = await sc(env, ctx, '/resolve', { url: cfg.soundcloud.replace(/[?#].*$/, '') });
+      if (u && u.kind === 'user') { cfg.scUserId = u.id; cfg.scUser = u.username; await kvPut(env, 'auto:config', cfg); }
+    }
+    let path = '/users/' + cfg.scUserId + '/likes', params = { limit: 200, linked_partitioning: 1 };
+    while (path && ctx.used < 30) {
+      const j = await sc(env, ctx, path, params);
+      pages++;
+      for (const row of (j.collection || [])) {
+        const t = scTrack(row.track);
+        if (!t) continue;
+        likesSeen++; seen.ids[t.id] = 1;
+        items.push(crateItem('sc' + t.scid, t.artist, t.title, 'soundcloud like', { soundcloud: t.url, cover: t.art }));
+      }
+      if (j.next_href) { const u = new URL(j.next_href); path = u.pathname + '?' + [...u.searchParams].filter(([k]) => k !== 'client_id').map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'); params = {}; } else path = null;
+    }
+    more = !!path;
+  }
+  let appleSeen = 0;
+  for (const u of (cfg.apple || [])) {
+    ctx.used++;
+    const r = await get(u);
+    if (!r.ok) continue;
+    for (const t of appleTracks(await r.text())) {
+      appleSeen++;
+      const id = 'am' + (await sha(norm(t.artist) + '|' + norm(t.title))).slice(0, 16);
+      seen.ids[id] = 1;
+      items.push(crateItem(id, t.artist, t.title, 'apple music playlist'));
+    }
+  }
+  const added = await addToCrate(env, cfg.crateId, items);
+  await kvPut(env, 'auto:seen', seen);
+  return { likesSeen, likePages: pages, moreLikes: more, appleSeen, added };
 }
