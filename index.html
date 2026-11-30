@@ -2815,7 +2815,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       var q = (t.artist ? t.artist + ' - ' : '') + tidy(t.title);
       if (verdict === 'keep') {
         var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: tidy(t.title), cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bandcamp: t.src === 'bc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
-        commit(it); lookupItem(it, { apple: false }).catch(function () {});
+        commit(it); lookupItem(it, {}).catch(function () {});
       } else if (prev === 'keep') {
         var ex = liveItems().filter(function (i) { return i.digId === t.id && i.status !== 'got'; })[0];
         if (ex) removeItem(ex);
@@ -2830,7 +2830,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     }
     function build() {
       if (W.busy) return;
-      if (W.dig && W.dig.tracks && W.dig.tracks.length && counts().todo && !confirm('Replace this week’s dig with a fresh one? Tracks you have not reviewed yet will not come back.')) return;
+      if (W.dig && W.dig.tracks && W.dig.tracks.length && counts().todo && !confirm('Build a fresh dig? Tracks you have not judged yet stay in the list.')) return;
       W.busy = true; $('wk-build').disabled = true;
       var rounds = 0;
       (function step() {
