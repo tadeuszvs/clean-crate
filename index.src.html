@@ -82,6 +82,17 @@ ul { padding: 0; list-style: none; }
 
 .genre-head { padding: 22px 16px 8px; font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--line); }
 .genre-head:first-child { border-top: 0; padding-top: 12px; }
+details.sync.sync-top { margin-bottom: 14px; display: block; padding: 14px 18px; }
+.sync-top > *:not(summary) { margin-top: 10px; }
+.sync-top summary { cursor: pointer; font-size: 15px; font-weight: 700; font-family: var(--display); font-size: 16px; }
+.sync-top[open] summary { margin-bottom: 6px; }
+details.genre { border-top: 1px solid var(--line); }
+details.genre:first-child { border-top: 0; }
+details.genre > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; font-family: var(--display); font-weight: 700; font-size: 15px; }
+details.genre > summary::-webkit-details-marker { display: none; }
+details.genre > summary::after { content: ""; width: 10px; height: 10px; border-right: 2.5px solid var(--muted); border-bottom: 2.5px solid var(--muted); transform: rotate(45deg); margin-top: -4px; flex: none; }
+details.genre[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; }
+details.genre > summary .gmeta { font-family: var(--body, inherit); font-weight: 600; font-size: 13px; color: var(--muted); margin-left: auto; }
 /* frame */
 .top { max-width: 760px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top)) 20px 8px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .logo { font-family: var(--display); font-weight: 700; font-size: 22px; letter-spacing: -0.02em; }
@@ -359,6 +370,26 @@ canvas.spec { width: 100%; height: 170px; display: block; }
   <!-- CRATE -->
   <section class="view" id="view-crate" aria-labelledby="h-crate" hidden>
     <h2 id="h-crate">Your crate</h2>
+    <details class="sync sync-top" id="sync-card">
+      <summary>Connect your phone or another device</summary>
+      <p class="hint" id="sync-text"></p>
+      <div id="sync-off" class="row" hidden>
+        <button class="secondary" type="button" id="sync-start">Turn on sync</button>
+      </div>
+      <div id="sync-on" hidden>
+        <p class="hint" style="margin-bottom: 8px">Open this link once on each phone or computer to connect it. Keep it private: anyone with the link can see and change your crate.</p>
+        <p class="code" id="sync-link"></p>
+        <div class="row" style="margin-top: 10px">
+          <button class="ghost" type="button" id="sync-copy">Copy link</button>
+          <button class="ghost danger" type="button" id="sync-stop">Stop syncing this device</button>
+        </div>
+      </div>
+      <div class="row" id="sync-join-row">
+        <label class="sr" for="sync-join">Paste a sync link</label>
+        <input type="text" id="sync-join" placeholder="Paste a sync link from another device" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="ghost" type="button" id="sync-join-go">Connect</button>
+      </div>
+    </details>
     <div class="total" id="totals"></div>
     <div class="mixbar" id="mixbar" hidden>
       <span id="mix-label"></span>
@@ -390,26 +421,6 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     <div class="row">
       <button class="ghost" type="button" id="recheck-all">Re-check prices</button>
       <button class="ghost" type="button" id="copy-list">Copy list</button>
-    </div>
-    <div class="sync" id="sync-card">
-      <h3>Your crate on every device</h3>
-      <p class="hint" id="sync-text"></p>
-      <div id="sync-off" class="row" hidden>
-        <button class="secondary" type="button" id="sync-start">Turn on sync</button>
-      </div>
-      <div id="sync-on" hidden>
-        <p class="hint" style="margin-bottom: 8px">Open this link once on each phone or computer to connect it. Keep it private: anyone with the link can see and change your crate.</p>
-        <p class="code" id="sync-link"></p>
-        <div class="row" style="margin-top: 10px">
-          <button class="ghost" type="button" id="sync-copy">Copy link</button>
-          <button class="ghost danger" type="button" id="sync-stop">Stop syncing this device</button>
-        </div>
-      </div>
-      <div class="row" id="sync-join-row">
-        <label class="sr" for="sync-join">Paste a sync link</label>
-        <input type="text" id="sync-join" placeholder="Paste a sync link from another device" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <button class="ghost" type="button" id="sync-join-go">Connect</button>
-      </div>
     </div>
   </section>
 

@@ -115,7 +115,7 @@
 
   /* =========================================================== crate data */
   var LS = 'clean-crate-v2', LS1 = 'clean-crate-v1', LS_SYNC = 'clean-crate-sync';
-  var state = { items: [], filter: 'all', sort: 'genre', mix: null, sel: {}, undo: null };
+  var state = { items: [], filter: 'all', sort: 'genre', openGenres: {}, mix: null, sel: {}, undo: null };
   var remote = { mode: 'local', col: null, key: null, timer: null, pending: false };
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -168,7 +168,7 @@
     if (i.status === 'got') return 'got';
     if (i.found === 'pending' || i.found === 'queued') return 'pending';
     if (i.found === 'error') return 'error';
-    if (i.found === 'none') return 'none';
+    if (i.found === 'none') return i.scOnly ? 'sconly' : 'none';
     if (i.best && i.best.free) return 'free';
     if (i.best) return 'buy';
     return 'check';
@@ -242,6 +242,18 @@
   }
 
   /* =========================================================== lookups */
+  /* Search with the song's real name: drop producer credits, video tags, emojis and leak/rip junk. */
+  function cleanQuery(q) {
+    var s = String(q || '');
+    s = s.replace(/https?:\/\/\S+|discord\.gg\/\S+/gi, ' ');
+    s = s.replace(/[\(\[][^\)\]]*(prod|produced|official|video|audio|visualizer|lyric|cdq|hq|remaster|free ?d(own)?l(oad)?|out now|leak)[^\)\]]*[\)\]]/gi, ' ');
+    s = s.replace(/\b(prod(\.|uced)?( by)?|produced by)\s+[^\-–—\(\[]*$/i, ' ');
+    s = s.replace(/\(?\s*free (download|dl)\s*\)?|\bcdq\b|\bhq\b/gi, ' ');
+    s = s.replace(/[*+#~|•✧･ﾟ:]+/g, ' ').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ');
+    s = s.replace(/^\s*\d{1,2}\s*[-.]?\s+(?=\S)/, '').replace(/["“”]/g, '');
+    s = s.replace(/\s+([\-–—])\s+/, ' - ').replace(/\s{2,}/g, ' ').trim();
+    return s.length >= 3 ? s : String(q || '');
+  }
   function fetchHelper(query) {
     return fetch(Core.HELPER + '?q=' + encodeURIComponent(query)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
   }
@@ -257,6 +269,16 @@
     item.found = vm.best || hasLossless ? 'ok' : 'none';
     var b = data.best;
     item.best = b ? { store: Core.storeName(b.store), url: b.url, free: !!b.free, price: b.price ? b.price.display : null, priceValue: b.free ? 0 : (b.price && (!b.price.currency || b.price.currency === 'USD') ? b.price.value : null), quality: b.quality || null, match: b.match } : null;
+    if (!item.best && !hasLossless) {
+      /* Best version available: no lossless anywhere, so point at the store copy (Apple AAC 256 kbps). */
+      var lossy = vm.rows.filter(function (r) { return !r.none && !r.sc && !r.lossless && r.url && r.price && (r.match === 'exact' || r.match === 'same song'); })[0];
+      if (lossy) {
+        var pv = parseFloat(String(lossy.price).replace(/[^0-9.]/g, ''));
+        item.best = { store: lossy.store, url: lossy.url, free: false, price: lossy.price, priceValue: isNaN(pv) ? null : pv, quality: 'AAC 256 kbps · best version available', match: lossy.match, lossy: true };
+        item.found = 'ok';
+      }
+    }
+    item.scOnly = item.found === 'none' && (vm.rows.some(function (r) { return r.sc && (r.match === 'exact' || r.match === 'same song'); }) || /^sc\d+$/.test(item.id));
     if (!item.best && hasLossless) {
       var r0 = vm.rows.filter(function (r) { return !r.none && r.lossless; })[0];
       item.lead = { store: r0.store, url: r0.url };
@@ -273,8 +295,9 @@
   function lookupItem(item, opts) {
     opts = opts || {};
     item.found = 'pending'; if (!opts.dry) commit(item);
-    var helper = fetchHelper(item.q).catch(function () { return null; });
-    var apple = opts.apple ? fetchApple(item.q) : Promise.resolve([]);
+    var q = cleanQuery(item.q);
+    var helper = fetchHelper(q).catch(function () { return null; });
+    var apple = opts.apple === false ? Promise.resolve([]) : fetchApple(q);
     return Promise.all([helper, apple]).then(function (res) {
       var live = opts.dry ? item : getItem(item.id);
       if (!live || live.deleted) return null;
@@ -694,12 +717,13 @@
   });
 
   /* =========================================================== crate view */
-  var FILTERS = [['needs', 'Needs you'], ['all', 'All'], ['buy', 'To buy'], ['free', 'Free'], ['got', 'Got it'], ['none', 'Not found'], ['upgrade', 'Upgrades']];
+  var FILTERS = [['needs', 'Needs you'], ['all', 'All'], ['buy', 'To buy'], ['free', 'Free'], ['got', 'Got it'], ['none', 'Not found'], ['sconly', 'SoundCloud only'], ['upgrade', 'Upgrades']];
   function inFilter(i, f) {
     var g = group(i);
     if (f === 'all') return true;
     if (f === 'buy') return g === 'buy' || g === 'check' || g === 'pending';
     if (f === 'none') return g === 'none' || g === 'error';
+    if (f === 'sconly') return g === 'sconly';
     if (f === 'upgrade') return i.from === 'upgrade' || (i.libraryGrade === 'low' && g !== 'got');
     if (f === 'needs') return !!i.needsYou && g !== 'got';
     return g === f;
@@ -746,13 +770,14 @@
     var tile = function (big, small, cls) { var t = el('div', 'tile' + (cls ? ' ' + cls : '')); t.appendChild(el('b', null, big)); t.appendChild(el('span', null, small)); box.appendChild(t); };
     tile(money(cost), 'to buy ' + buyN + ' track' + (buyN === 1 ? '' : 's'), 'accent');
     tile(String(freeN), 'free to grab');
-    tile(String(gotN), 'in your library');
+    var inLib = state.items.filter(function (i) { return i.deleted && i.cleanedAt; }).length + gotN;
+    tile(String(inLib), 'already in your library');
   }
   function renderFilters(items) {
     var box = $('filters'); box.textContent = '';
     FILTERS.forEach(function (f) {
       var n = items.filter(function (i) { return inFilter(i, f[0]); }).length;
-      if ((f[0] === 'upgrade' || f[0] === 'needs') && !n) { if (state.filter === f[0]) state.filter = 'all'; return; }
+      if ((f[0] === 'upgrade' || f[0] === 'needs' || f[0] === 'sconly' || f[0] === 'got') && !n) { if (state.filter === f[0]) state.filter = 'all'; return; }
       var b = el('button', 'chip'); b.type = 'button';
       b.setAttribute('aria-pressed', String(state.filter === f[0]));
       b.appendChild(document.createTextNode(f[1])); b.appendChild(el('span', 'n', String(n)));
@@ -781,6 +806,7 @@
     else if (g === 'check') meta.appendChild(el('span', 'pill', 'On ' + (i.lead ? i.lead.store : 'a store') + ' · check price'));
     else if (g === 'pending') meta.appendChild(el('span', 'loading', 'Checking…'));
     else if (g === 'none') meta.appendChild(el('span', null, 'No download found · tap for every option'));
+    else if (g === 'sconly') meta.appendChild(el('span', null, 'Only streams on SoundCloud · rechecked monthly'));
     else if (g === 'error') meta.appendChild(el('span', null, 'Not checked yet'));
     else if (g === 'got') meta.appendChild(el('span', null, 'In your library'));
     if (i.bpm) meta.appendChild(el('span', 'pill', i.bpm + ' BPM'));
@@ -850,14 +876,21 @@
     var live = {}; items.forEach(function (i) { live[i.id] = 1; });
     Object.keys(state.sel).forEach(function (id) { if (!live[id]) delete state.sel[id]; });
     state.shownIds = shown.map(function (i) { return i.id; });
-    var lastG = null;
-    shown.forEach(function (i) {
-      if (!anchor && state.sort === 'genre') {
-        var g = genreOf(i);
-        if (g !== lastG) { lastG = g; var cnt = shown.filter(function (x) { return genreOf(x) === g; }).length; list.appendChild(el('div', 'genre-head', g + ' · ' + cnt)); }
-      }
-      list.appendChild(trackRow(i, anchor));
-    });
+    if (!anchor && state.sort === 'genre') {
+      var buckets = {};
+      shown.forEach(function (i) { var g = group(i) === 'sconly' ? 'SoundCloud only' : genreOf(i); (buckets[g] = buckets[g] || []).push(i); });
+      GENRE_ORDER.concat(['SoundCloud only']).forEach(function (g) {
+        var rows = buckets[g]; if (!rows) return;
+        var d = el('details', 'genre'); d.open = !!state.openGenres[g];
+        var sm = el('summary'); sm.appendChild(el('span', null, g));
+        var cost = 0, nb = 0, nf = 0; rows.forEach(function (i) { var gg = group(i); if (gg === 'buy') { nb++; cost += (i.best && i.best.priceValue) || 0; } else if (gg === 'free') nf++; });
+        sm.appendChild(el('span', 'gmeta', rows.length + ' track' + (rows.length === 1 ? '' : 's') + (nb ? ' · ' + money(cost) + ' to buy' : '') + (nf ? ' · ' + nf + ' free' : '')));
+        d.appendChild(sm);
+        d.addEventListener('toggle', function () { if (d.open) state.openGenres[g] = 1; else delete state.openGenres[g]; });
+        rows.forEach(function (i) { d.appendChild(trackRow(i, anchor)); });
+        list.appendChild(d);
+      });
+    } else shown.forEach(function (i) { list.appendChild(trackRow(i, anchor)); });
     renderSelbar();
     $('crate-list').hidden = !shown.length;
     $('crate-empty').hidden = !!shown.length;
@@ -1363,14 +1396,15 @@
   var queuedBusy = false;
   function processQueued() {
     if (queuedBusy) return;
-    var list = liveItems().filter(function (i) { return i.found === 'queued'; });
+    var month = 30 * 864e5;
+    var list = liveItems().filter(function (i) { return i.found === 'queued' || (i.scOnly && i.found === 'none' && i.status !== 'got' && Date.now() - (i.checkedAt || 0) > month); });
     if (!list.length) return;
     queuedBusy = true;
     var n = 0;
     (function next() {
       if (n >= list.length) { queuedBusy = false; return; }
       var it = list[n++];
-      lookupItem(it, { apple: false }).catch(function () {}).then(function () { return sleep(400); }).then(next);
+      lookupItem(it, {}).catch(function () {}).then(function () { return sleep(400); }).then(next);
     })();
   }
 
