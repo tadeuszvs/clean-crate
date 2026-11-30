@@ -4,7 +4,8 @@
  * without his Google login ever leaving Google. Every call needs the shared KEY (Script properties).
  * It only touches files under the two folders named in ROOTS.
  *
- * Deploy: Deploy → New deployment → Web app → Execute as: Me → Who has access: Anyone.
+ * Setup: run setup() once (Allow), then Deploy → New deployment → Web app → Execute as: Me → Who has access: Anyone.
+ * The GitHub secret GATEWAY is the web app URL with ?key=<KEY from the setup log> on the end.
  * Ops (POST JSON {key, op, ...}):
  *   ping                          -> {ok, roots:{main, bad}}
  *   session {root, path, mime}    -> {uploadUrl}  (PUT the bytes there; Google's resumable upload URL)
@@ -20,7 +21,8 @@ function doPost(e) {
   try {
     const b = JSON.parse(e.postData.contents);
     const props = PropertiesService.getScriptProperties();
-    if (!b.key || b.key !== props.getProperty('KEY')) return out({ error: 'bad key' });
+    const key = b.key || (e.parameter && e.parameter.key);
+    if (!key || key !== props.getProperty('KEY')) return out({ error: 'bad key' });
     if (b.op === 'ping') return out({ ok: true, roots: { main: rootFolder('main').getId(), bad: rootFolder('bad') ? rootFolder('bad').getId() : null } });
     const root = rootFolder(b.root || 'main');
     if (!root) return out({ error: 'folder not synced yet: ' + ROOTS[b.root || 'main'] });
@@ -91,7 +93,8 @@ function out(o) { return ContentService.createTextOutput(JSON.stringify(o)).setM
 /* Run once from the editor to see that everything is reachable (and to trigger the permission screen). */
 function setup() {
   const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('KEY')) throw new Error('Set the KEY script property first');
-  Logger.log(JSON.stringify({ main: !!rootFolder('main'), bad: !!rootFolder('bad') }));
+  if (!props.getProperty('KEY')) props.setProperty('KEY', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
   UrlFetchApp.fetch('https://www.googleapis.com/discovery/v1/apis/drive/v3/rest', { muteHttpExceptions: true });
+  Logger.log('Folders found: ' + JSON.stringify({ 'Rekordbox Assets': !!rootFolder('main'), 'Rekordbox Assets BADQUALITY': !!rootFolder('bad') }));
+  Logger.log('GATEWAY secret = <your web app URL>?key=' + props.getProperty('KEY'));
 }

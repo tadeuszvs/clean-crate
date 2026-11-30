@@ -6,7 +6,7 @@
  * replaces, and mark the track got in the crate. Anything that needs his accounts (follow/repost gates,
  * Spotify connect, CAPTCHAs) is left for the laptop job, which also imports into Rekordbox.
  *
- * Env: CRATE_KEY (sync key), GATEWAY_URL, GATEWAY_KEY. Optional: MAX_TRACKS (default 15), DRY_RUN=1.
+ * Env: CRATE_KEY (sync key), GATEWAY (web app URL ending in ?key=...). Optional: MAX_TRACKS (default 15), DRY_RUN=1.
  * Logs print counts only (this repo is public).
  */
 import { chromium } from 'playwright';
@@ -16,7 +16,8 @@ import path from 'node:path';
 import os from 'node:os';
 
 const SYNC = process.env.CRATE_URL || 'https://clean-crate-lookup.tadeusz-c41.workers.dev/sync?key=' + process.env.CRATE_KEY;
-const GW = process.env.GATEWAY_URL, GWKEY = process.env.GATEWAY_KEY;
+const GWRAW = process.env.GATEWAY || process.env.GATEWAY_URL || '';
+const GW = GWRAW.split('?')[0], GWKEY = process.env.GATEWAY_KEY || (GWRAW.match(/[?&]key=([^&]+)/) || [])[1];
 const MAX = +(process.env.MAX_TRACKS || 15);
 const DRY = process.env.DRY_RUN === '1';
 const HERE = path.dirname(new URL(import.meta.url).pathname);

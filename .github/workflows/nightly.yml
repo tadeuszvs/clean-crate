@@ -24,6 +24,5 @@ jobs:
         working-directory: agent
         env:
           CRATE_KEY: ${{ secrets.CRATE_KEY }}
-          GATEWAY_URL: ${{ secrets.GATEWAY_URL }}
-          GATEWAY_KEY: ${{ secrets.GATEWAY_KEY }}
+          GATEWAY: ${{ secrets.GATEWAY }}
           DRY_RUN: ${{ github.event.inputs.dry_run || '0' }}
