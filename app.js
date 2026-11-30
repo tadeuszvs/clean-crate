@@ -1493,7 +1493,7 @@
       if (t.key) meta.appendChild(el('span', null, t.key));
       if (t.free) meta.appendChild(el('span', 'pill ok', 'Free download'));
       if (t.price) meta.appendChild(el('span', 'pill', t.price));
-      meta.appendChild(el('span', null, t.src === 'bp' ? 'Beatport' : 'SoundCloud'));
+      meta.appendChild(el('span', null, t.src === 'bp' ? 'Beatport' : t.src === 'bc' ? 'Bandcamp' : 'SoundCloud'));
       if (t.pick === 'wildcard') meta.appendChild(el('span', 'tag tag-muted', 'wildcard'));
       if (v) meta.appendChild(el('span', 'wk-verdict ' + v, v === 'keep' ? 'Kept' : 'Skipped'));
       m.appendChild(meta);
@@ -1527,6 +1527,12 @@
         wrap.appendChild(el('p', 'hint', 'Beatport plays a 2-minute preview.'));
         return wrap;
       }
+      if (t.src === 'bc' && t.bcid) {
+        var bf = document.createElement('iframe'); bf.title = 'Player for ' + t.title; bf.allow = 'autoplay';
+        bf.src = 'https://bandcamp.com/EmbeddedPlayer/track=' + t.bcid + '/size=large/bgcol=ffffff/linkcol=3a38e8/tracklist=false/artwork=small/transparent=true/';
+        bf.style.height = '120px'; wrap.appendChild(bf);
+        return wrap;
+      }
       var f = document.createElement('iframe');
       f.allow = 'autoplay'; f.title = 'Player for ' + t.title;
       f.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(t.url) + '&auto_play=true&hide_related=true&show_comments=false&show_reposts=false&show_teaser=false&visual=false&color=%233a38e8';
@@ -1553,7 +1559,7 @@
       if (verdict) W.dig.verdicts[t.id] = verdict; else delete W.dig.verdicts[t.id];
       var q = (t.artist ? t.artist + ' - ' : '') + tidy(t.title);
       if (verdict === 'keep') {
-        var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: tidy(t.title), cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
+        var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: tidy(t.title), cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bandcamp: t.src === 'bc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
         commit(it); lookupItem(it, { apple: false }).catch(function () {});
       } else if (prev === 'keep') {
         var ex = liveItems().filter(function (i) { return i.digId === t.id && i.status !== 'got'; })[0];
@@ -1573,7 +1579,7 @@
       W.busy = true; $('wk-build').disabled = true;
       var rounds = 0;
       (function step() {
-        $('wk-build-status').textContent = rounds ? 'Still digging… (' + rounds + ')' : 'Digging through SoundCloud and Beatport…';
+        $('wk-build-status').textContent = rounds ? 'Still digging… (' + rounds + ')' : 'Digging through SoundCloud, Beatport and Bandcamp…';
         api('dig/run', { method: 'POST' }).then(function (j) {
           rounds++;
           if (j.done || rounds > 8) { $('wk-build-status').textContent = j.done ? 'Done.' : 'Taking a while. It will finish on its own within the hour.'; W.busy = false; $('wk-build').disabled = false; W.filter = 'todo'; load(); return; }

@@ -767,9 +767,10 @@ function findTrackArrays(o, out, depth) {
   if (Array.isArray(o)) { if (o.length && o[0] && o[0].track_name !== undefined && o[0].bpm !== undefined) out.push(o); else o.forEach(x => findTrackArrays(x, out, depth + 1)); return; }
   for (const k in o) findTrackArrays(o[k], out, depth + 1);
 }
-async function beatportChart(ctx) {
+async function beatportChart(ctx, list) {
   ctx.used++;
-  const r = await get('https://www.beatport.com/genre/uk-garage-bassline/86/top-100');
+  const newest = list === 'new';
+  const r = await get('https://www.beatport.com/genre/uk-garage-bassline/86/' + (newest ? 'tracks' : 'top-100'));
   if (!r.ok) return [];
   const html = await r.text();
   const m = html.match(/<script id="__NEXT_DATA__" type="application\/json"[^>]*>([\s\S]*?)<\/script>/);
@@ -788,9 +789,32 @@ async function beatportChart(ctx) {
       dur: t.length_ms ? Math.round(t.length_ms / 1000) : null, genre: 'UK Garage / Bassline', tags: ['uk garage'],
       created: (t.publish_date || t.new_release_date || '').slice(0, 10), likes: 0, plays: 0, free: false,
       label: t.label && t.label.label_name || null, bpm, key: t.key_name || null,
-      price: t.price && t.price.value ? '$' + Number(t.price.value).toFixed(2) : null, via: ['Beatport UKG chart']
+      price: t.price && t.price.value ? '$' + Number(t.price.value).toFixed(2) : null, via: [newest ? 'new on Beatport' : 'Beatport UKG chart']
     };
   }).filter(t => t.title && t.artist);
+}
+
+/* ---------- Bandcamp discover (new and best-selling releases by tag; featured track of each) ---------- */
+async function bandcampDiscover(ctx, tag, slice) {
+  ctx.used++;
+  const r = await get('https://bandcamp.com/api/discover/1/discover_web', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ category_id: 0, tag_norm_names: [tag], geoname_id: 0, slice, cursor: '*', size: 60, include_result_types: ['a', 's'], time_facet_id: null }) });
+  if (!r.ok) return [];
+  const j = await r.json();
+  const label = (slice === 'top' ? 'best-selling ' : 'new ') + tag.replace(/-/g, ' ') + ' on Bandcamp';
+  return (j.results || []).map(x => {
+    const pd = x.playerData || {};
+    if (!pd.id || !pd.title) return null;
+    const amt = x.price && x.price.amount ? x.price.amount / 100 : null;
+    return {
+      id: 'bc:' + pd.id, src: 'bc', bcid: pd.id, title: pd.title, artist: pd.artistName || x.bandName || '', uploader: x.bandName || '',
+      url: String(pd.url || x.itemUrl || '').split('?')[0], release: String(x.itemUrl || '').split('?')[0],
+      art: pd.artId || (x.primaryImage && x.primaryImage.imageId) ? 'https://f4.bcbits.com/img/a' + (pd.artId || x.primaryImage.imageId) + '_9.jpg' : null,
+      dur: pd.duration ? Math.round(pd.duration) : null, genre: 'UK Garage', tags: [tag.replace(/-/g, ' ')],
+      created: String(x.releaseDate || '').slice(0, 10), likes: 0, plays: 0, free: !!x.isFreeDownload, label: x.bandName || null, bpm: null,
+      price: amt && x.price.currency === 'USD' ? '$' + amt.toFixed(2) : null, via: [label]
+    };
+  }).filter(Boolean);
 }
 
 /* ---------- the weekly dig ---------- */
@@ -821,7 +845,8 @@ async function resolveUser(env, ctx, name) {
   return users[name.toLowerCase()];
 }
 async function runStep(env, ctx, st, step) {
-  if (step.k === 'beatport') { (await beatportChart(ctx)).forEach(c => addCand(st, c, null)); return; }
+  if (step.k === 'beatport') { (await beatportChart(ctx, step.list)).forEach(c => addCand(st, c, null)); return; }
+  if (step.k === 'bandcamp') { (await bandcampDiscover(ctx, step.tag, step.slice)).forEach(c => addCand(st, c, null)); return; }
   if (step.k === 'related') {
     const j = await sc(env, ctx, '/tracks/' + step.id + '/related', { limit: 20 });
     (j.collection || []).forEach(t => addCand(st, scTrack(t), 'similar to your likes'));
@@ -845,13 +870,16 @@ function planSteps(cfg, taste, status) {
   Object.entries(taste.artists || {}).filter(([n, w]) => w >= 2 && !have.has(n)).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([n]) => { seeds.push(n); have.add(n); });
   const steps = seeds.slice(0, 14).map(name => ({ k: 'seed', name }));
   (status.recentLikes || []).slice(0, 6).forEach(id => steps.push({ k: 'related', id }));
-  steps.push({ k: 'beatport' });
+  steps.push({ k: 'beatport' }, { k: 'beatport', list: 'new' });
+  [['uk-garage', 'new'], ['uk-garage', 'top'], ['bassline', 'new'], ['speed-garage', 'new']].forEach(([tag, slice]) => steps.push({ k: 'bandcamp', tag, slice }));
   return steps;
 }
 function scoreCand(c, taste, likedIds) {
   let s = 0;
-  const vias = c.via.filter(v => !/^Beatport/.test(v));
+  const STORE = /Beatport|Bandcamp/;
+  const vias = c.via.filter(v => !STORE.test(v));
   s += 2.2 * Math.min(vias.length, 4);
+  if (c.via.some(v => STORE.test(v))) s += 2.2;
   if (vias.some(v => /^similar/.test(v))) s += 1.5;
   if (c.style === 'match') s += 2; else s -= 1;
   if (c.bpm && c.bpm >= 130 && c.bpm <= 140) s += 1.5;
@@ -862,7 +890,6 @@ function scoreCand(c, taste, likedIds) {
   s += age < 60 ? 2.5 : age < 180 ? 1.5 : age < 400 ? 0.5 : -1;
   s += Math.min(2, Math.log10((c.likes || 0) + 1) * 0.5);
   if (c.free) s += 0.75;
-  if (c.src === 'bp') s -= 0.5;
   return Math.round(s * 100) / 100;
 }
 async function finishDig(env, cfg, st) {
@@ -881,8 +908,16 @@ async function finishDig(env, cfg, st) {
     .map(c => ({ ...c, score: scoreCand(c, taste) }))
     .sort((a, b) => b.score - a.score);
   const picks = [], perArtist = {};
+  // Dig wider than SoundCloud: about a third of the picks come from Beatport and Bandcamp when they have matches.
+  const storeSlots = Math.round(size / 3);
+  for (const c of pool.filter(c => c.src !== 'sc')) {
+    if (picks.length >= storeSlots) break;
+    const a = norm(c.artist); if ((perArtist[a] || 0) >= 2) continue;
+    perArtist[a] = (perArtist[a] || 0) + 1; picks.push({ ...c, pick: 'top' });
+  }
   for (const c of pool) {
     if (picks.length >= size - explore) break;
+    if (picks.some(p => p.id === c.id)) continue;
     const a = norm(c.artist); if ((perArtist[a] || 0) >= 2) continue;
     perArtist[a] = (perArtist[a] || 0) + 1; picks.push({ ...c, pick: 'top' });
   }
