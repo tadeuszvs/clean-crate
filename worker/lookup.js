@@ -764,13 +764,13 @@ async function syncApple(env, cfg, ctx, status) {
 /* ---------- Beatport UK Garage / Bassline chart (has BPM and a preview clip) ---------- */
 function findTrackArrays(o, out, depth) {
   if (!o || typeof o !== 'object' || depth > 12) return;
-  if (Array.isArray(o)) { if (o.length && o[0] && o[0].track_name !== undefined && o[0].bpm !== undefined) out.push(o); else o.forEach(x => findTrackArrays(x, out, depth + 1)); return; }
+  if (Array.isArray(o)) { if (o.length && o[0] && (o[0].track_name !== undefined || o[0].name !== undefined) && o[0].bpm !== undefined) out.push(o); else o.forEach(x => findTrackArrays(x, out, depth + 1)); return; }
   for (const k in o) findTrackArrays(o[k], out, depth + 1);
 }
 async function beatportChart(ctx, list) {
   ctx.used++;
   const newest = list === 'new';
-  const r = await get('https://www.beatport.com/genre/uk-garage-bassline/86/' + (newest ? 'tracks' : 'top-100'));
+  const r = await get('https://www.beatport.com/genre/uk-garage-bassline/86/' + (newest ? 'tracks?per_page=100&order_by=-publish_date' : 'top-100'));
   if (!r.ok) return [];
   const html = await r.text();
   const m = html.match(/<script id="__NEXT_DATA__" type="application\/json"[^>]*>([\s\S]*?)<\/script>/);
@@ -778,17 +778,20 @@ async function beatportChart(ctx, list) {
   const arrays = []; findTrackArrays(JSON.parse(m[1]), arrays, 0);
   const tracks = arrays.sort((a, b) => b.length - a.length)[0] || [];
   return tracks.slice(0, 100).map(t => {
+    const tid = t.track_id || t.id, tname = t.track_name || t.name || '';
     let bpm = t.bpm || null; if (bpm && bpm < 95) bpm *= 2;
     const artist = (t.artists || []).map(a => a.artist_name || a.name).filter(Boolean).join(', ');
-    const title = (t.track_name || t.name || '') + (t.mix_name && !/original mix/i.test(t.mix_name) ? ' (' + t.mix_name + ')' : '');
-    const img = t.release && (t.release.release_image_uri || (t.release.image && t.release.image.uri)) || (t.image && t.image.uri) || null;
+    const title = tname + (t.mix_name && !/original mix/i.test(t.mix_name) ? ' (' + t.mix_name + ')' : '');
+    const rel = t.release || {};
+    const img = rel.release_image_uri || (rel.image && (rel.image.dynamic_uri || rel.image.uri)) || (t.image && (t.image.dynamic_uri || t.image.uri)) || null;
+    const label = (t.label && t.label.label_name) || (rel.label && rel.label.name) || null;
     return {
-      id: 'bp:' + t.track_id, src: 'bp', title, artist, uploader: t.label && t.label.label_name || '',
-      url: 'https://www.beatport.com/track/' + (norm(t.track_name).replace(/ /g, '-') || 'track') + '/' + t.track_id,
+      id: 'bp:' + tid, src: 'bp', title, artist, uploader: label || '',
+      url: 'https://www.beatport.com/track/' + (t.slug || norm(tname).replace(/ /g, '-') || 'track') + '/' + tid,
       art: img ? String(img).replace(/\{w\}x\{h\}|\d+x\d+/, '250x250') : null, preview: t.sample_url || null,
       dur: t.length_ms ? Math.round(t.length_ms / 1000) : null, genre: 'UK Garage / Bassline', tags: ['uk garage'],
-      created: (t.publish_date || t.new_release_date || '').slice(0, 10), likes: 0, plays: 0, free: false,
-      label: t.label && t.label.label_name || null, bpm, key: t.key_name || null,
+      created: String(t.publish_date || t.new_release_date || '').slice(0, 10), likes: 0, plays: 0, free: false,
+      label, bpm, key: t.key_name || (t.key && t.key.name) || null,
       price: t.price && t.price.value ? '$' + Number(t.price.value).toFixed(2) : null, via: [newest ? 'new on Beatport' : 'Beatport UKG chart']
     };
   }).filter(t => t.title && t.artist);
@@ -910,7 +913,10 @@ async function finishDig(env, cfg, st) {
   const picks = [], perArtist = {};
   // Dig wider than SoundCloud: about a third of the picks come from Beatport and Bandcamp when they have matches.
   const storeSlots = Math.round(size / 3);
-  for (const c of pool.filter(c => c.src !== 'sc')) {
+  const storeOrder = [];
+  const bpL = pool.filter(c => c.src === 'bp'), bcL = pool.filter(c => c.src === 'bc');
+  for (let i = 0; i < Math.max(bpL.length, bcL.length); i++) { if (bpL[i]) storeOrder.push(bpL[i]); if (bcL[i]) storeOrder.push(bcL[i]); }
+  for (const c of storeOrder) {
     if (picks.length >= storeSlots) break;
     const a = norm(c.artist); if ((perArtist[a] || 0) >= 2) continue;
     perArtist[a] = (perArtist[a] || 0) + 1; picks.push({ ...c, pick: 'top' });
