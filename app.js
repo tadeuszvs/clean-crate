@@ -169,7 +169,8 @@
     if (i.found === 'pending' || i.found === 'queued') return 'pending';
     if (i.found === 'error') return 'error';
     if (i.found === 'none') return i.scOnly ? 'sconly' : 'none';
-    if (i.best && i.best.free) return 'free';
+    // Free only when the free file is the exact song (or the same song in a clean/extended/original cut).
+    if (i.best && i.best.free) return (i.best.match === 'exact' || i.best.match === 'same song') && !i.freeWrong ? 'free' : 'check';
     if (i.best) return 'buy';
     return 'check';
   }
