@@ -537,7 +537,9 @@ async function autoRoute(request, url, env, cors) {
       count: cur && cur.week === week ? cur.tracks.length : 0,
       reviewed: cur && cur.week === week ? Object.keys(cur.verdicts || {}).length : 0,
       builtAt: cur && cur.builtAt || null,
-      building: !!(st && st.week === week && !st.done)
+      building: !!(st && st.week === week && !st.done),
+      carried: cur ? (cur.tracks || []).filter(t => t.carried).length : 0,
+      version: 'dig-v5 (carry-over, Beatport fix, Bandcamp)'
     }, 200, { ...cors, 'Cache-Control': 'no-store' });
   }
   const key = url.searchParams.get('key') || '';
@@ -931,7 +933,13 @@ async function finishDig(env, cfg, st) {
   for (let i = 0; i < explore && rest.length; i++) { const n = Math.floor(Math.random() * Math.min(rest.length, 60)); picks.push({ ...rest.splice(n, 1)[0], pick: 'wildcard' }); }
   picks.forEach(p => { seenDig.ids[p.id] = st.week; });
   const ids = Object.keys(seenDig.ids); if (ids.length > 6000) ids.slice(0, ids.length - 6000).forEach(k => delete seenDig.ids[k]);
-  const dig = { week: st.week, builtAt: new Date().toISOString(), tracks: picks, verdicts: {}, pool: pool.length };
+  // Tracks from earlier digs he hasn't kept or skipped stay in the list (newest picks first), up to 50.
+  const prev = await kvJson(env, 'dig:current', null);
+  const pickIds = new Set(picks.map(p => p.id));
+  const carry = prev ? (prev.tracks || []).filter(t => !(prev.verdicts || {})[t.id] && !pickIds.has(t.id) && !crateKeys.has(norm(t.artist + ' - ' + t.title))).slice(0, 50)
+    .map(t => ({ ...t, carried: true, firstWeek: t.firstWeek || prev.week })) : [];
+  picks.forEach(p => { p.firstWeek = st.week; });
+  const dig = { week: st.week, builtAt: new Date().toISOString(), tracks: picks.concat(carry), verdicts: {}, pool: pool.length, carried: carry.length };
   taste.history = (taste.history || []).filter(h => h.week !== st.week).concat([{ week: st.week, shown: picks.length, kept: 0, reviewed: 0 }]).slice(-26);
   st.done = true; st.cand = {};
   await Promise.all([kvPut(env, 'dig:current', dig), kvPut(env, 'dig:seen', seenDig), kvPut(env, 'auto:taste', taste), kvPut(env, 'dig:state', st)]);

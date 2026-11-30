@@ -1466,7 +1466,8 @@
         list.hidden = true; empty.hidden = true; $('wk-goal').hidden = true; return;
       }
       var c = counts();
-      $('wk-sub').textContent = 'Week of ' + weekLabel(d.week) + ' · ' + d.tracks.length + ' tracks picked from ' + (d.pool || d.tracks.length) + ' candidates';
+      var nCar = d.tracks.filter(function (t) { return t.carried; }).length;
+      $('wk-sub').textContent = 'Week of ' + weekLabel(d.week) + ' · ' + (d.tracks.length - nCar) + ' new picks from ' + (d.pool || d.tracks.length) + ' candidates' + (nCar ? ' + ' + nCar + ' still to judge from earlier digs' : '');
       $('wk-goal').hidden = false;
       $('wk-bar').style.width = Math.min(100, c.keep / 4 * 100) + '%';
       $('wk-goal-text').textContent = c.keep + ' kept · goal 3–4 · ' + c.todo + ' to go';
@@ -1495,10 +1496,13 @@
       if (t.price) meta.appendChild(el('span', 'pill', t.price));
       meta.appendChild(el('span', null, t.src === 'bp' ? 'Beatport' : t.src === 'bc' ? 'Bandcamp' : 'SoundCloud'));
       if (t.pick === 'wildcard') meta.appendChild(el('span', 'tag tag-muted', 'wildcard'));
+      if (t.carried) meta.appendChild(el('span', 'tag tag-muted', 'from an earlier dig'));
       if (v) meta.appendChild(el('span', 'wk-verdict ' + v, v === 'keep' ? 'Kept' : 'Skipped'));
       m.appendChild(meta);
       var why = (t.via || []).slice(0, 3).join(' · ');
       if (why) m.appendChild(el('span', 'wk-why', why.charAt(0).toUpperCase() + why.slice(1)));
+      var av = el('span', 'wk-avail'); av.id = 'av-' + t.id.replace(/[^a-z0-9]/gi, '_');
+      av.textContent = availText(t); m.appendChild(av); queueAvail(t);
       row.appendChild(m);
       box.appendChild(row);
       if (W.open === t.id) box.appendChild(player(t));
@@ -1513,6 +1517,40 @@
       acts.appendChild(keep); acts.appendChild(skip);
       box.appendChild(acts);
       return box;
+    }
+    /* Where each dig track can be bought or downloaded: every store the helper checks, plus Apple. */
+    var AV_KEY = 'clean-crate-dig-avail', avail = {};
+    try { avail = JSON.parse(localStorage.getItem(AV_KEY) || '{}'); } catch (e) { avail = {}; }
+    var avQueue = [], avBusy = false;
+    function availText(t) {
+      var a = avail[t.id] && avail[t.id].list;
+      if (!a) return 'Checking every store…';
+      if (!a.length) return 'Not in any store yet: SoundCloud stream only';
+      return 'Get it: ' + a.map(function (x) { return x.store + (x.free ? ' (free)' : x.price ? ' ' + x.price : '') + (x.lossy ? ' (lossy)' : ''); }).join(' · ');
+    }
+    function queueAvail(t) {
+      var a = avail[t.id];
+      if ((a && Date.now() - (a.at || 0) < 7 * 864e5) || avQueue.some(function (x) { return x.id === t.id; })) return;
+      avQueue.push(t); if (!avBusy) nextAvail();
+    }
+    function nextAvail() {
+      var t = avQueue.shift(); if (!t) { avBusy = false; return; }
+      avBusy = true;
+      var q = cleanQuery((t.artist ? t.artist + ' - ' : '') + tidy(t.title));
+      Promise.all([fetchHelper(q).catch(function () { return null; }), fetchApple(q)]).then(function (res) {
+        var vm = Core.viewModel(res[0], res[1]), seen = {}, out = [];
+        vm.rows.forEach(function (r) {
+          if (r.none || !r.url || !(r.match === 'exact' || r.match === 'same song')) return;
+          var store = r.sc ? 'SoundCloud' : r.store;
+          if (r.sc && !r.free) return;
+          if (seen[store]) return; seen[store] = 1;
+          out.push({ store: store, price: r.price || null, free: !!r.free, lossy: !r.lossless && !r.sc, url: r.url });
+        });
+        if (t.free && !seen.SoundCloud) out.unshift({ store: 'SoundCloud', free: true });
+        avail[t.id] = { at: Date.now(), list: out };
+        try { var keep = {}; Object.keys(avail).slice(-300).forEach(function (k) { keep[k] = avail[k]; }); avail = keep; localStorage.setItem(AV_KEY, JSON.stringify(avail)); } catch (e) {}
+        var node = document.getElementById('av-' + t.id.replace(/[^a-z0-9]/gi, '_')); if (node) node.textContent = availText(t);
+      }).then(function () { setTimeout(nextAvail, 300); });
     }
     var scApi = null;
     function loadScApi() {
