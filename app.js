@@ -157,18 +157,21 @@
   /* A track leaves the crate once a Club ready or Good enough copy is in Rekordbox Assets. */
   /* A free file counts only when it comes from the artist (or their label's link page), not a random re-upload. */
   function nTok(x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); }
-  function officialFree(i) {
-    var b = i.best; if (!b || !b.free || !b.url) return false;
-    if (!(b.match === 'exact' || b.match === 'same song')) return false;
-    var u; try { u = new URL(b.url); } catch (e) { return false; }
+  function officialUrl(url, i) {
+    var u; try { u = new URL(url); } catch (e) { return false; }
     var host = u.hostname.replace(/^www\./, ''), seg = u.pathname.split('/').filter(Boolean)[0] || '';
     var who = /bandcamp\.com$/.test(host) ? host.split('.')[0] : /^(soundcloud\.com|hypeddit\.com|on\.soundcloud\.com|toneden\.io|backstaged\.io|droploud\.net)$/.test(host) ? seg : null;
-    if (who === null) return true; // label smart links (lnk.to, ffm.to) and direct label sites
+    if (who === null) return true; // stores (Beatport, Qobuz, Apple), label smart links (lnk.to, ffm.to), label sites
     var w = nTok(who); if (w.length < 3) return false;
     var src = (i.artist || '') + ',' + (i.q || '').split(' - ')[0] + ',' + (i.title || '');
     var mix = (String(i.q || '').match(/\(([^)]*?)\s+(remix|edit|bootleg|dub|flip|vip|rework|refix)\)/i) || [])[1] || '';
     return (src + ',' + mix).split(/,|&| x | and | feat\.? | ft\.? |\//i).map(nTok).filter(function (a) { return a.length >= 3; })
       .some(function (a) { return w.indexOf(a) >= 0 || a.indexOf(w) >= 0; });
+  }
+  function officialFree(i) {
+    var b = i.best; if (!b || !b.free || !b.url) return false;
+    if (!(b.match === 'exact' || b.match === 'same song')) return false;
+    return officialUrl(b.url, i);
   }
   function markFree() {
     var n = 0;
@@ -295,10 +298,10 @@
     item.found = vm.best || hasLossless ? 'ok' : 'none';
     var b = data.best;
     item.best = b ? { store: Core.storeName(b.store), url: b.url, free: !!b.free, price: b.price ? b.price.display : null, priceValue: b.free ? 0 : (b.price && (!b.price.currency || b.price.currency === 'USD') ? b.price.value : null), quality: b.quality || null, match: b.match } : null;
-    if (item.best && item.best.free && !officialFree(item)) {
-      /* The free file is a re-upload by someone other than the artist: point at the cheapest real store copy instead. */
+    if (item.best && (item.best.free ? !officialFree(item) : !officialUrl(item.best.url, item))) {
+      /* The pick is a re-upload or resale by someone other than the artist or label: point at the cheapest real store copy instead. */
       item.unofficialFree = item.best.url;
-      var paid = vm.rows.filter(function (r) { return !r.none && !r.free && r.lossless && r.url && r.price && (r.match === 'exact' || r.match === 'same song'); })
+      var paid = vm.rows.filter(function (r) { return !r.none && !r.free && r.lossless && r.url && r.price && (r.match === 'exact' || r.match === 'same song') && officialUrl(r.url, item); })
         .map(function (r) { var v = parseFloat(String(r.price).replace(/[^0-9.]/g, '')); return { r: r, v: isNaN(v) ? 99 : v }; }).sort(function (a, c) { return a.v - c.v; })[0];
       item.best = paid ? { store: paid.r.store, url: paid.r.url, free: false, price: paid.r.price, priceValue: /^\$/.test(paid.r.price) ? paid.v : null, quality: paid.r.detail || null, match: paid.r.match } : null;
       hasLossless = !!paid;
