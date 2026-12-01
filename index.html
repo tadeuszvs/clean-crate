@@ -2854,7 +2854,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       var q = (t.artist ? t.artist + ' - ' : '') + tidy(t.title);
       if (verdict === 'keep') {
         var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: tidy(t.title), cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bandcamp: t.src === 'bc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
-        // Also save it where it came from: a SoundCloud like for SoundCloud picks, his Apple Music playlist for the rest (the laptop job does this).
+        // Also save it where it lives: a SoundCloud like for SoundCloud picks, his Apple Music library for the rest (the laptop job does this).
         if (!it.pushedAt) { it.pushTo = t.src === 'sc' ? 'soundcloud' : 'apple'; it.pushUrl = t.url || null; it.updatedAt = Date.now(); }
         commit(it); lookupItem(it, {}).catch(function () {});
       } else if (prev === 'keep') {
