@@ -1399,9 +1399,36 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     });
     if (n) { saveLocal(); if (remote.mode === 'kv') schedulePush(); }
   }
+  // Save every crate track to his streaming libraries (asked Dec 1, 2026): exact song on Apple Music
+  // goes into his Apple Music library; the artist's own SoundCloud upload gets liked. The nightly
+  // laptop run does the clicking and fills i.saved. Tracks already in his library get skipped.
+  function exactSong(s) { return s && (s.match === 'exact' || s.match === 'same song'); }
+  function saveTargets(i) {
+    var src = i.sources || [], apple = null, sc = null;
+    src.forEach(function (s) {
+      if (!exactSong(s) || !s.url) return;
+      if (!apple && /apple|itunes/i.test(s.store)) apple = s.url;
+      if (!sc && /soundcloud/i.test(s.store) && officialUrl(s.url, i)) sc = s.url;
+    });
+    if (!sc && i.soundcloud && officialUrl(i.soundcloud, i)) sc = i.soundcloud;
+    if (i.from === 'apple music playlist') apple = null;   // already in his Apple Music library
+    if (i.from === 'soundcloud like') sc = null;           // already liked
+    return { apple: apple, sc: sc };
+  }
+  function markSave() {
+    var n = 0;
+    state.items.forEach(function (i) {
+      if (i.deleted && !i.cleanedAt) return;               // skipped/removed tracks: leave alone
+      var t = saveTargets(i), cur = i.save || {};
+      if (cur.apple !== t.apple || cur.sc !== t.sc) { i.save = t; i.updatedAt = Date.now(); n++; }
+    });
+    if (n) { saveLocal(); if (remote.mode === 'kv') schedulePush(); }
+  }
+
   function autoClean() {
     var n = 0;
     markFree();
+    markSave();
     state.items.forEach(function (i) {
       if (!i.deleted && i.status === 'got' && (i.libraryGrade === 'good' || i.libraryGrade === 'fine')) { i.deleted = true; i.cleanedAt = Date.now(); i.updatedAt = Date.now(); n++; }
     });
