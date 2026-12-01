@@ -186,10 +186,17 @@
   // goes into his Apple Music library; the artist's own SoundCloud upload gets liked. The nightly
   // laptop run does the clicking and fills i.saved. Tracks already in his library get skipped.
   function exactSong(s) { return s && (s.match === 'exact' || s.match === 'same song'); }
+  // Same artist too, not just the same title (Dec 1: "Your Eyes" matched a 2006 song by another Jude).
+  function sameArtist(s, i) {
+    var mine = (i.artist || '').split(/,|&| x | and | feat\.? | ft\.? |\//i).map(nTok).filter(function (a) { return a.length >= 3; });
+    var theirs = nTok(s.artist);
+    if (!mine.length || theirs.length < 3) return false;
+    return mine.some(function (a) { return theirs.indexOf(a) >= 0 || a.indexOf(theirs) >= 0; });
+  }
   function saveTargets(i) {
     var src = i.sources || [], apple = null, sc = null;
     src.forEach(function (s) {
-      if (!exactSong(s) || !s.url) return;
+      if (!exactSong(s) || !s.url || !sameArtist(s, i)) return;
       if (!apple && /apple|itunes/i.test(s.store)) apple = s.url;
       if (!sc && /soundcloud/i.test(s.store) && officialUrl(s.url, i)) sc = s.url;
     });
