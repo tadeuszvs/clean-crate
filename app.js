@@ -1637,10 +1637,12 @@
       var q = (t.artist ? t.artist + ' - ' : '') + tidy(t.title);
       if (verdict === 'keep') {
         var it = addOrGet(q, 'weekly dig', { artist: t.artist || null, title: tidy(t.title), cover: t.art || null, soundcloud: t.src === 'sc' ? t.url : null, bandcamp: t.src === 'bc' ? t.url : null, bpm: t.bpm || null, digId: t.id });
+        // Also save it where it came from: a SoundCloud like for SoundCloud picks, his Apple Music playlist for the rest (the laptop job does this).
+        if (!it.pushedAt) { it.pushTo = t.src === 'sc' ? 'soundcloud' : 'apple'; it.pushUrl = t.url || null; it.updatedAt = Date.now(); }
         commit(it); lookupItem(it, {}).catch(function () {});
       } else if (prev === 'keep') {
         var ex = liveItems().filter(function (i) { return i.digId === t.id && i.status !== 'got'; })[0];
-        if (ex) removeItem(ex);
+        if (ex) { if (!ex.pushedAt) delete ex.pushTo; removeItem(ex); }
       }
       if (verdict && W.open === t.id) {
         var todo = W.dig.tracks.filter(function (x) { return !verdictOf(x); });
