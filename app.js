@@ -115,7 +115,7 @@
 
   /* =========================================================== crate data */
   var LS = 'clean-crate-v2', LS1 = 'clean-crate-v1', LS_SYNC = 'clean-crate-sync';
-  var state = { items: [], filter: 'all', sort: 'genre', openGenres: {}, mix: null, sel: {}, undo: null };
+  var state = { items: [], tab: 'get', buying: false, sort: 'genre', openGenres: {}, mix: null, sel: {}, undo: null };
   var remote = { mode: 'local', col: null, key: null, timer: null, pending: false };
 
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -130,7 +130,7 @@
   }
   function saveLocal() {
     var cutoff = Date.now() - 30 * 864e5;
-    state.items = state.items.filter(function (i) { return !i.deleted || (i.updatedAt || 0) > cutoff; });
+    state.items = state.items.filter(function (i) { return !i.deleted || i.cleanedAt || (i.updatedAt || 0) > cutoff; });
     lsSet(LS, JSON.stringify({ items: state.items }));
   }
   function newId() {
@@ -795,17 +795,17 @@
   });
 
   /* =========================================================== crate view */
-  var FILTERS = [['needs', 'Needs you'], ['all', 'All'], ['buy', 'To buy'], ['free', 'Free'], ['got', 'Got it'], ['none', 'Not found'], ['sconly', 'SoundCloud only'], ['upgrade', 'Upgrades']];
-  function inFilter(i, f) {
+  /* Crate tabs (Dec 2, 2026 redesign): To get (Upgrades first, then New tracks), Free & waiting, In library. */
+  function isUpgrade(i) { return i.from === 'upgrade' || i.libraryGrade === 'low'; }
+  function tabOf(i) {
     var g = group(i);
-    if (f === 'all') return true;
-    if (f === 'buy') return g === 'buy' || g === 'check' || g === 'pending';
-    if (f === 'none') return g === 'none' || g === 'error';
-    if (f === 'sconly') return g === 'sconly';
-    if (f === 'upgrade') return i.from === 'upgrade' || (i.libraryGrade === 'low' && g !== 'got');
-    if (f === 'needs') return !!i.needsYou && g !== 'got';
-    return g === f;
+    if (i.deleted) return i.cleanedAt ? 'library' : null;
+    if (g === 'got') return 'library';
+    if (g === 'buy' || g === 'check' || (g === 'pending' && i.best)) return 'get';
+    return 'waiting';
   }
+  function inFilter(i, f) { return f === 'all' ? true : tabOf(i) === f; }
+  function crateItems(tab) { return state.items.filter(function (i) { return tabOf(i) === tab; }); }
   var GENRES = [
     ['Speed Garage', /speed ?garage/],
     ['Bassline', /bassline|niche/],
@@ -841,104 +841,178 @@
     var n = liveItems().filter(function (i) { var g = group(i); return g === 'buy' || g === 'free' || g === 'check' || (i.needsYou && g !== 'got'); }).length;
     var b = $('crate-badge'); b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
   }
-  function renderTotals(items) {
-    var box = $('totals'); box.textContent = '';
-    var cost = 0, buyN = 0, freeN = 0, gotN = 0;
-    items.forEach(function (i) { var g = group(i); if (g === 'buy') { buyN++; cost += i.best.priceValue || 0; } else if (g === 'free') freeN++; else if (g === 'got') gotN++; });
-    var tile = function (big, small, cls) { var t = el('div', 'tile' + (cls ? ' ' + cls : '')); t.appendChild(el('b', null, big)); t.appendChild(el('span', null, small)); box.appendChild(t); };
-    tile(money(cost), 'to buy ' + buyN + ' track' + (buyN === 1 ? '' : 's'), 'accent');
-    tile(String(freeN), 'free to grab');
-    var inLib = state.items.filter(function (i) { return i.deleted && i.cleanedAt; }).length + gotN;
-    tile(String(inLib), 'already in your library');
+  /* ---------- buying: cheapest lossless copy on a store whose cart the laptop job can fill */
+  function priceNum(p) { var m = String(p == null ? '' : p).replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : null; }
+  function exactish(s) { return s && (s.match === 'exact' || s.match === 'same song'); }
+  function buyOption(i) {
+    var opts = [];
+    var add = function (s) {
+      if (!s || !s.url || s.free || !exactish(s)) return;
+      var bp = /beatport/i.test(s.store), bc = /bandcamp/i.test(s.store);
+      if (!bp && !bc) return;
+      if (bc && !(officialUrl(s.url, i) || (i.best && i.best.url === s.url))) return;
+      if (opts.some(function (o) { return o.url === s.url; })) return;
+      var v = s.priceValue != null ? s.priceValue : priceNum(s.price);
+      opts.push({ store: bp ? 'Beatport' : 'Bandcamp', url: s.url, price: v != null ? money(v) : null, priceValue: v, format: bp ? 'WAV' : 'FLAC' });
+    };
+    add(i.best); (i.sources || []).forEach(add);
+    if (!opts.length) return null;
+    // Cheaper store wins (he chose this Dec 2). Bandcamp "name your price" with no listed price counts as $1 minimum.
+    opts.sort(function (a, b) { return (a.priceValue != null ? a.priceValue : 1) - (b.priceValue != null ? b.priceValue : 1); });
+    return opts[0];
   }
-  function renderFilters(items) {
-    var box = $('filters'); box.textContent = '';
-    FILTERS.forEach(function (f) {
-      var n = items.filter(function (i) { return inFilter(i, f[0]); }).length;
-      if ((f[0] === 'upgrade' || f[0] === 'needs' || f[0] === 'sconly' || f[0] === 'got') && !n) { if (state.filter === f[0]) state.filter = 'all'; return; }
-      var b = el('button', 'chip'); b.type = 'button';
-      b.setAttribute('aria-pressed', String(state.filter === f[0]));
-      b.appendChild(document.createTextNode(f[1])); b.appendChild(el('span', 'n', String(n)));
-      b.addEventListener('click', function () { state.filter = f[0]; renderCrate(); });
-      box.appendChild(b);
-    });
+  function lossyOnly(i) {
+    return !buyOption(i) && (i.sources || []).some(function (s) { return exactish(s) && /apple|itunes/i.test(s.store); });
   }
+  function haveFormat(i) {
+    var f = String(i.libraryFile || i.file || '');
+    var m = f.match(/\.([a-z0-9]{2,4})$/i);
+    return m ? m[1].toUpperCase() : 'low quality';
+  }
+  function inCart(i) { return i.cart && /^(queued|added|paid)$/.test(i.cart.status); }
+  function cartLabel(i) {
+    var c = i.cart;
+    if (c.status === 'queued') return 'Going in your ' + c.store + ' cart';
+    if (c.status === 'added') return 'In your ' + c.store + ' cart';
+    if (c.status === 'paid') return 'Bought · downloading soon';
+    return '';
+  }
+
   function trackRow(i, anchor) {
-    var g = group(i);
-    var row = el('div', 'track' + (g === 'got' ? ' got' : ''));
-    var cb = el('input', 'big-check'); cb.type = 'checkbox'; cb.id = 'sel-' + i.id; cb.checked = !!state.sel[i.id];
-    if (cb.checked) row.classList.add('selected');
-    cb.setAttribute('aria-label', 'Select ' + displayName(i));
-    cb.addEventListener('change', function () {
-      if (cb.checked) state.sel[i.id] = 1; else delete state.sel[i.id];
-      row.classList.toggle('selected', cb.checked); renderSelbar();
-    });
+    var g = group(i), buying = !!state.buying, opt = (buying || tabOf(i) === 'get') ? buyOption(i) : null;
+    var row = el('div', 'track');
+    if (buying) {
+      var can = !!opt && !inCart(i);
+      var cb = el('input', 'big-check'); cb.type = 'checkbox'; cb.id = 'sel-' + i.id; cb.checked = can && !!state.sel[i.id]; cb.disabled = !can;
+      if (cb.checked) row.classList.add('selected');
+      cb.setAttribute('aria-label', 'Buy ' + displayName(i));
+      cb.addEventListener('change', function () {
+        if (cb.checked) state.sel[i.id] = 1; else delete state.sel[i.id];
+        row.classList.toggle('selected', cb.checked); renderBuybar();
+      });
+      row.appendChild(cb);
+    }
     var main = el('div', 'track-main');
     var title = el('button', 'track-title', displayName(i)); title.type = 'button';
     title.setAttribute('aria-label', displayName(i) + ', see every place to get it');
     title.addEventListener('click', function () { openDetail(i); });
     main.appendChild(title);
     var meta = el('div', 'track-meta');
-    if (g === 'free') meta.appendChild(el('span', 'pill ok', 'Free · ' + i.best.store));
-    else if (g === 'buy') meta.appendChild(el('span', 'pill', (i.best.price || '') + ' · ' + i.best.store));
-    else if (g === 'check') meta.appendChild(el('span', 'pill', 'On ' + (i.lead ? i.lead.store : 'a store') + ' · check price'));
+    if (isUpgrade(i) && tabOf(i) === 'get') meta.appendChild(el('span', 'tag tag-low', 'you have ' + haveFormat(i)));
+    if (inCart(i)) meta.appendChild(el('span', 'tag tag-cart', cartLabel(i)));
+    if (tabOf(i) === 'get') {
+      if (opt) meta.appendChild(el('span', 'pill', (opt.price || 'name your price') + ' · ' + opt.store + ' ' + opt.format));
+      else if (lossyOnly(i)) { meta.appendChild(el('span', 'tag tag-lossy', 'Apple only')); meta.appendChild(el('span', null, 'not lossless, buy last')); }
+      else if (g === 'buy') meta.appendChild(el('span', 'pill', (i.best.price || '') + ' · ' + i.best.store));
+      else if (g === 'check') meta.appendChild(el('span', 'pill', 'On ' + (i.lead ? i.lead.store : 'a store') + ' · check price'));
+      else if (g === 'pending') meta.appendChild(el('span', 'loading', 'Checking…'));
+    } else if (g === 'free') meta.appendChild(el('span', 'pill ok', 'Free · ' + i.best.store + ' · downloads automatically'));
+    else if (g === 'check') meta.appendChild(el('span', 'pill', 'Free link to check'));
     else if (g === 'pending') meta.appendChild(el('span', 'loading', 'Checking…'));
-    else if (g === 'none') meta.appendChild(el('span', null, 'No download found · tap for every option'));
-    else if (g === 'sconly') meta.appendChild(el('span', null, 'Only streams on SoundCloud · rechecked monthly'));
+    else if (g === 'none') meta.appendChild(el('span', null, 'Not available to buy yet · checked again automatically'));
+    else if (g === 'sconly') meta.appendChild(el('span', null, 'Only streams on SoundCloud · checked again monthly'));
     else if (g === 'error') meta.appendChild(el('span', null, 'Not checked yet'));
-    else if (g === 'got') meta.appendChild(el('span', null, 'In your library'));
-    if (i.bpm) meta.appendChild(el('span', 'pill', i.bpm + ' BPM'));
-    if (i.camelot) { var c = el('span', 'pill cam', i.camelot); c.title = i.keyName || ''; meta.appendChild(c); }
-    if (i.keyName) meta.appendChild(el('span', null, i.keyName));
-    if (i.from === 'upgrade' && i.file) meta.appendChild(el('span', null, 'Replaces ' + i.file));
-    if (i.needsYou && g !== 'got') {
-      var ny = el('span', 'tag tag-bad', 'needs you'); meta.appendChild(ny);
+    else if (tabOf(i) === 'library') meta.appendChild(el('span', null, i.libraryFile ? 'Rekordbox Assets: ' + i.libraryFile : 'In your library'));
+    if (!buying) {
+      if (i.bpm) meta.appendChild(el('span', 'pill', i.bpm + ' BPM'));
+      if (i.camelot) { var c = el('span', 'pill cam', i.camelot); c.title = i.keyName || ''; meta.appendChild(c); }
+    }
+    if (i.needsYou && tabOf(i) !== 'library') {
+      meta.appendChild(el('span', 'tag tag-bad', 'needs you'));
       meta.appendChild(el('span', null, i.needsYou.step || 'One step needs you'));
     }
-    if (i.libraryFile && i.libraryGrade === 'low' && g !== 'got') meta.appendChild(el('span', 'tag tag-warn', 'low-quality copy in your library'));
-    if (i.libraryFile && g === 'got') meta.appendChild(el('span', null, 'In Rekordbox Assets: ' + i.libraryFile));
     if (anchor && anchor !== i) {
-      var km = Core.keysMix(anchor.camelot, i.camelot), bm = Core.bpmsMix(anchor.bpm, i.bpm);
-      if (km) meta.appendChild(el('span', 'tag tag-good', 'key fits'));
-      if (bm) meta.appendChild(el('span', 'tag tag-good', 'tempo fits'));
+      if (Core.keysMix(anchor.camelot, i.camelot)) meta.appendChild(el('span', 'tag tag-good', 'key fits'));
+      if (Core.bpmsMix(anchor.bpm, i.bpm)) meta.appendChild(el('span', 'tag tag-good', 'tempo fits'));
     }
     main.appendChild(meta);
-    var acts = el('div', 'track-acts');
-    var url = i.best ? i.best.url : i.lead ? i.lead.url : null;
-    if (i.needsYou && i.needsYou.url && g !== 'got') {
-      acts.appendChild(link('btn primary', 'Do this step', i.needsYou.url));
-      var done = el('button', 'ghost', 'Done it'); done.type = 'button';
-      done.addEventListener('click', function () { delete i.needsYou; commit(i); });
-      acts.appendChild(done);
-    } else if (url && g !== 'got') acts.appendChild(link('btn secondary', g === 'free' ? 'Download' : 'Open', url));
-
-    if ((i.camelot || i.bpm) && (!anchor || anchor !== i)) {
-      var mix = el('button', 'ghost', 'Mixes with'); mix.type = 'button';
-      mix.addEventListener('click', function () { state.mix = i.id; renderCrate(); window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' }); });
-      acts.appendChild(mix);
+    if (!buying && tabOf(i) !== 'library') {
+      var acts = el('div', 'track-acts');
+      if (i.needsYou && i.needsYou.url) {
+        acts.appendChild(link('btn primary', 'Do this step', i.needsYou.url));
+        var done = el('button', 'ghost', 'Done it'); done.type = 'button';
+        done.addEventListener('click', function () { delete i.needsYou; commit(i); });
+        acts.appendChild(done);
+      } else {
+        var url = opt ? opt.url : i.best ? i.best.url : i.lead ? i.lead.url : null;
+        if (url) acts.appendChild(link('btn secondary', g === 'free' ? 'Download' : 'Open', url));
+      }
+      if ((i.camelot || i.bpm) && (!anchor || anchor !== i)) {
+        var mix = el('button', 'ghost', 'Mixes with'); mix.type = 'button';
+        mix.addEventListener('click', function () { state.mix = i.id; renderCrate(); window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' }); });
+        acts.appendChild(mix);
+      }
+      if (g !== 'pending') {
+        var re = el('button', 'ghost', 'Re-check'); re.type = 'button';
+        re.addEventListener('click', function () { lookupItem(i, { apple: false }); });
+        acts.appendChild(re);
+      }
+      var rm = el('button', 'ghost danger', 'Remove'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + displayName(i));
+      rm.addEventListener('click', function () { removeItem(i); });
+      acts.appendChild(rm);
+      main.appendChild(acts);
     }
-    var re = el('button', 'ghost', 'Re-check'); re.type = 'button';
-    re.addEventListener('click', function () { lookupItem(i, { apple: false }); });
-    var rm = el('button', 'ghost danger', 'Remove'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + displayName(i));
-    rm.addEventListener('click', function () { removeItem(i); });
-    if (g !== 'pending') acts.appendChild(re);
-    acts.appendChild(rm);
-    main.appendChild(acts);
-    row.appendChild(cb); row.appendChild(main);
+    row.appendChild(main);
     return row;
   }
+
+  function genreGroups(list, items, anchor, key) {
+    var buckets = {};
+    items.forEach(function (i) { var g = group(i) === 'sconly' ? 'SoundCloud only' : genreOf(i); (buckets[g] = buckets[g] || []).push(i); });
+    GENRE_ORDER.concat(['SoundCloud only']).forEach(function (g) {
+      var rows = buckets[g]; if (!rows) return;
+      var okey = key + ':' + g;
+      var d = el('details', 'genre'); d.open = !!state.openGenres[okey];
+      var sm = el('summary'); sm.appendChild(el('span', null, g));
+      var cost = 0, nb = 0, canBuy = [];
+      rows.forEach(function (i) { var o = buyOption(i); if (o) { nb++; cost += o.priceValue != null ? o.priceValue : 1; if (!inCart(i)) canBuy.push(i); } });
+      var picked = canBuy.filter(function (i) { return state.sel[i.id]; }).length;
+      var metaTxt = state.buying ? picked + ' of ' + canBuy.length + ' picked' : rows.length + ' track' + (rows.length === 1 ? '' : 's') + (key !== 'library' && nb ? ' · ' + money(cost) : '');
+      sm.appendChild(el('span', 'gmeta', metaTxt));
+      if (state.buying && canBuy.length) {
+        var all = picked === canBuy.length;
+        var b = el('button', 'gsel', all ? 'Clear' : 'Select all'); b.type = 'button';
+        b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); canBuy.forEach(function (i) { if (all) delete state.sel[i.id]; else state.sel[i.id] = 1; }); state.openGenres[okey] = 1; renderCrate(); });
+        sm.appendChild(b);
+      }
+      d.appendChild(sm);
+      d.addEventListener('toggle', function () { if (d.open) state.openGenres[okey] = 1; else delete state.openGenres[okey]; });
+      sorted(rows).forEach(function (i) { d.appendChild(trackRow(i, anchor)); });
+      list.appendChild(d);
+    });
+  }
+  function section(title, meta, note) {
+    var h = el('div', 'sec-h'); h.appendChild(el('h3', null, title)); if (meta) h.appendChild(el('span', null, meta));
+    var frag = document.createDocumentFragment(); frag.appendChild(h);
+    if (note) frag.appendChild(el('p', 'sec-note', note));
+    return frag;
+  }
+  function costOf(items) { var c = 0; items.forEach(function (i) { var o = buyOption(i); if (o) c += o.priceValue != null ? o.priceValue : 1; }); return c; }
+
   function renderCrate() {
-    var items = liveItems();
-    renderTotals(items); renderFilters(items); renderBadge();
+    if (!state.tab) state.tab = 'get';
+    if (!$('carts').hidden) { renderCarts(); renderBadge(); return; }
+    var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library');
+    var ups = get.filter(isUpgrade), news = get.filter(function (i) { return !isUpgrade(i); });
+    renderBadge();
+    $('crate-sum').textContent = ups.length + ' to upgrade · ' + news.length + ' new to buy · ' + lib.length + ' in library';
+    $('n-get').textContent = get.length; $('n-waiting').textContent = waiting.length; $('n-library').textContent = lib.length;
+    ['get', 'waiting', 'library'].forEach(function (t) { $('tab-' + t).setAttribute('aria-selected', String(state.tab === t)); });
+    var carted = state.items.filter(function (i) { return !i.deleted && inCart(i); });
+    $('cart-note').hidden = !carted.length || state.buying;
+    if (carted.length) $('cart-note').textContent = '🛒 ' + carted.length + ' track' + (carted.length === 1 ? '' : 's') + ' in your carts · see carts';
+
     var list = $('crate-list'); list.textContent = '';
     var anchor = state.mix ? getItem(state.mix) : null;
     if (anchor && anchor.deleted) anchor = null;
     $('mixbar').hidden = !anchor;
-    $('crate-tools').hidden = !!anchor;
-    var shown;
+    $('buy-start').hidden = state.buying || !!anchor || state.tab !== 'get' || !get.some(function (i) { return buyOption(i) && !inCart(i); });
+    $('buy-head').hidden = !state.buying;
+    $('crate-tabs').hidden = state.buying;
+    var shownN = 0;
     if (anchor) {
       $('mix-label').textContent = 'Mixes with ' + displayName(anchor) + [anchor.bpm ? ' · ' + anchor.bpm + ' BPM' : '', anchor.camelot ? ' · ' + anchor.camelot : ''].join('');
-      var others = items.filter(function (i) {
+      var others = liveItems().filter(function (i) {
         if (i === anchor) return false;
         var km = anchor.camelot && i.camelot ? Core.keysMix(anchor.camelot, i.camelot) : null;
         var bm = anchor.bpm && i.bpm ? Core.bpmsMix(anchor.bpm, i.bpm) : null;
@@ -946,77 +1020,159 @@
         return km || bm;
       });
       others.sort(function (a, b) { return Math.abs((a.bpm || 999) - (anchor.bpm || 0)) - Math.abs((b.bpm || 999) - (anchor.bpm || 0)); });
-      shown = [anchor].concat(others);
+      var box = el('div', 'list'); [anchor].concat(others).forEach(function (i) { box.appendChild(trackRow(i, anchor)); }); list.appendChild(box);
+      shownN = others.length + 1;
       if (!others.length) $('mix-label').textContent += '. No other tracks in your crate fit both key and tempo yet.';
+    } else if (state.tab === 'get' || state.buying) {
+      if (ups.length) {
+        list.appendChild(section('Upgrades', ups.length + ' · ' + money(costOf(ups)), 'Tracks you already play, in low quality. Get these first.'));
+        var b1 = el('div', 'list'); genreGroups(b1, ups, null, 'up'); list.appendChild(b1);
+      }
+      if (news.length) {
+        list.appendChild(section('New tracks', news.length + ' · ' + money(costOf(news))));
+        var b2 = el('div', 'list'); genreGroups(b2, news, null, 'new'); list.appendChild(b2);
+      }
+      shownN = get.length;
+    } else if (state.tab === 'waiting') {
+      var free = waiting.filter(function (i) { var g = group(i); return g === 'free' || g === 'check'; });
+      var rest = waiting.filter(function (i) { return free.indexOf(i) < 0; });
+      if (free.length) { list.appendChild(section('Free downloads', String(free.length), 'These download and get filed by genre on their own.')); var b3 = el('div', 'list'); genreGroups(b3, free, null, 'free'); list.appendChild(b3); }
+      if (rest.length) { list.appendChild(section('Not available yet', String(rest.length), 'Checked again automatically. When one becomes free or buyable it moves over.')); var b4 = el('div', 'list'); genreGroups(b4, rest, null, 'wait'); list.appendChild(b4); }
+      shownN = waiting.length;
     } else {
-      shown = sorted(items.filter(function (i) { return inFilter(i, state.filter); }));
+      var b5 = el('div', 'list'); genreGroups(b5, lib, null, 'library'); list.appendChild(b5);
+      shownN = lib.length;
     }
-    var live = {}; items.forEach(function (i) { live[i.id] = 1; });
+    var live = {}; get.forEach(function (i) { live[i.id] = 1; });
     Object.keys(state.sel).forEach(function (id) { if (!live[id]) delete state.sel[id]; });
-    state.shownIds = shown.map(function (i) { return i.id; });
-    if (!anchor && state.sort === 'genre') {
-      var buckets = {};
-      shown.forEach(function (i) { var g = group(i) === 'sconly' ? 'SoundCloud only' : genreOf(i); (buckets[g] = buckets[g] || []).push(i); });
-      GENRE_ORDER.concat(['SoundCloud only']).forEach(function (g) {
-        var rows = buckets[g]; if (!rows) return;
-        var d = el('details', 'genre'); d.open = !!state.openGenres[g];
-        var sm = el('summary'); sm.appendChild(el('span', null, g));
-        var cost = 0, nb = 0, nf = 0; rows.forEach(function (i) { var gg = group(i); if (gg === 'buy') { nb++; cost += (i.best && i.best.priceValue) || 0; } else if (gg === 'free') nf++; });
-        sm.appendChild(el('span', 'gmeta', rows.length + ' track' + (rows.length === 1 ? '' : 's') + (nb ? ' · ' + money(cost) + ' to buy' : '') + (nf ? ' · ' + nf + ' free' : '')));
-        d.appendChild(sm);
-        d.addEventListener('toggle', function () { if (d.open) state.openGenres[g] = 1; else delete state.openGenres[g]; });
-        rows.forEach(function (i) { d.appendChild(trackRow(i, anchor)); });
-        list.appendChild(d);
-      });
-    } else shown.forEach(function (i) { list.appendChild(trackRow(i, anchor)); });
-    renderSelbar();
-    $('crate-list').hidden = !shown.length;
-    $('crate-empty').hidden = !!shown.length;
-    $('crate-empty').textContent = items.length ? 'Nothing in this view.' : 'Nothing here yet. Every track you look up on Dig lands here with its price, BPM and key.';
-    $('copy-list').hidden = $('recheck-all').hidden = !items.length;
+    state.shownIds = get.map(function (i) { return i.id; });
+    list.hidden = !shownN;
+    $('crate-empty').hidden = !!shownN;
+    $('crate-empty').textContent = !state.items.length ? 'Nothing here yet. Every track you look up on Dig lands here with its price, BPM and key.'
+      : state.tab === 'library' ? 'Tracks you buy or download show up here once they’re in your Rekordbox Assets folder.' : 'Nothing here right now.';
+    renderBuybar();
+    renderQuick(ups, news);
     renderSync();
   }
-  var undoTimer = null;
-  function selectedItems() { return Object.keys(state.sel).map(getItem).filter(function (i) { return i && !i.deleted; }); }
-  function renderSelbar(msg, undo) {
-    var sel = selectedItems(), bar = $('selbar');
-    if (msg) { clearTimeout(undoTimer); state.undo = { msg: msg, fn: undo }; undoTimer = setTimeout(function () { state.undo = null; renderSelbar(); }, 7000); }
-    if (sel.length) state.undo = null;
-    var u = state.undo;
-    ['sel-all', 'sel-got', 'sel-del'].forEach(function (id) { $(id).hidden = !!u; });
-    $('sel-clear').textContent = u ? 'Undo' : 'Cancel';
-    if (u) { bar.hidden = false; $('sel-count').textContent = u.msg; return; }
-    bar.hidden = !sel.length;
-    if (!sel.length) return;
-    $('sel-count').textContent = sel.length + (sel.length === 1 ? ' track selected' : ' tracks selected');
-    $('sel-all').hidden = sel.length >= (state.shownIds || []).length;
-    $('sel-got').textContent = sel.every(function (i) { return i.status === 'got'; }) ? 'Mark as not got' : 'Mark as got';
+
+  function renderQuick(ups, news) {
+    var box = $('buy-quick'); box.textContent = '';
+    if (!state.buying) return;
+    var pickable = function (arr) { return arr.filter(function (i) { return buyOption(i) && !inCart(i) && !state.sel[i.id]; }); };
+    var cheapest = function (arr, n) { return pickable(arr).sort(function (a, b) { var x = buyOption(a), y = buyOption(b); return (x.priceValue != null ? x.priceValue : 1) - (y.priceValue != null ? y.priceValue : 1); }).slice(0, n); };
+    var add = function (label, arr) {
+      if (!arr.length) return;
+      var b = el('button', null, label); b.type = 'button';
+      b.addEventListener('click', function () { arr.forEach(function (i) { state.sel[i.id] = 1; }); renderCrate(); });
+      box.appendChild(b);
+    };
+    add('+ Cheapest 10 upgrades', cheapest(ups, 10));
+    var ukg = pickable(ups).filter(function (i) { return /Garage|Bassline/.test(genreOf(i)); });
+    add('+ All UKG upgrades (' + ukg.length + ')', ukg);
+    add('+ Cheapest 10 new tracks', cheapest(news, 10));
   }
-  $('sel-all').addEventListener('click', function () { (state.shownIds || []).forEach(function (id) { state.sel[id] = 1; }); renderCrate(); });
-  $('sel-clear').addEventListener('click', function () {
-    var u = state.undo; state.undo = null; clearTimeout(undoTimer);
-    if (u) u.fn(); else state.sel = {};
-    renderCrate();
-  });
-  $('sel-got').addEventListener('click', function () {
-    var sel = selectedItems(), to = sel.every(function (i) { return i.status === 'got'; }) ? 'get' : 'got';
-    sel.forEach(function (i) { i.status = to; commit(i); });
-    state.sel = {}; renderCrate();
-  });
-  $('sel-del').addEventListener('click', function () {
+  function selectedItems() { return Object.keys(state.sel).map(getItem).filter(function (i) { return i && !i.deleted && buyOption(i) && !inCart(i); }); }
+  function renderBuybar() {
+    var bar = $('buybar');
+    if (!state.buying) { bar.hidden = true; return; }
+    var sel = selectedItems(), cost = 0, per = {};
+    sel.forEach(function (i) { var o = buyOption(i); cost += o.priceValue != null ? o.priceValue : 1; per[o.store] = (per[o.store] || 0) + 1; });
+    bar.hidden = false;
+    $('buy-count').textContent = sel.length ? sel.length + ' selected · ' + money(cost) : 'Pick the tracks to buy';
+    $('buybar-total').textContent = sel.length + ' selected · ' + money(cost);
+    $('buybar-split').textContent = Object.keys(per).map(function (k) { return k + ' ' + per[k]; }).join(' · ') || 'Tick tracks below';
+    $('buybar-go').disabled = !sel.length;
+  }
+  function setBuying(on) { state.buying = on; if (!on) state.sel = {}; state.mix = null; renderCrate(); if (on) window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' }); }
+  $('buy-start').addEventListener('click', function () { setBuying(true); });
+  $('buy-cancel').addEventListener('click', function () { setBuying(false); });
+  $('buybar-go').addEventListener('click', function () {
     var sel = selectedItems(); if (!sel.length) return;
-    sel.forEach(function (i) { removeItem(i); });
-    state.sel = {}; renderCrate();
-    renderSelbar('Deleted ' + sel.length + (sel.length === 1 ? ' track' : ' tracks'), function () {
-      sel.forEach(function (i) { i.deleted = false; commit(i); });
-    });
+    var now = Date.now();
+    sel.forEach(function (i) { var o = buyOption(i); i.cart = { store: o.store, url: o.url, price: o.price, priceValue: o.priceValue, format: o.format, at: now, status: 'queued' }; commit(i); });
+    state.buying = false; state.sel = {};
+    renderCrate(); openCarts(sel.length);
   });
+  $('crate-tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-tab]'); if (!b) return;
+    state.tab = b.getAttribute('data-tab'); state.mix = null; renderCrate();
+  });
+  $('crate-gear').addEventListener('click', function () {
+    var open = $('crate-settings').hidden; $('crate-settings').hidden = !open; this.setAttribute('aria-expanded', String(open));
+  });
+  $('cart-note').addEventListener('click', function () { openCarts(); });
+
+  /* ---------- carts screen */
+  var CART_URL = { Beatport: 'https://www.beatport.com/cart' };
+  function openCarts(justAdded) {
+    $('carts').hidden = false;
+    ['crate-tabs', 'cart-note', 'buy-start', 'buy-head', 'crate-list', 'crate-empty', 'mixbar', 'buybar'].forEach(function (id) { $(id).hidden = true; });
+    renderCarts(justAdded);
+    window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  }
+  function closeCarts() { $('carts').hidden = true; $('crate-list').hidden = false; renderCrate(); }
+  $('carts-close').addEventListener('click', closeCarts);
+  function renderCarts(justAdded) {
+    var body = $('carts-body'); body.textContent = '';
+    var carted = state.items.filter(function (i) { return !i.deleted && i.cart && /^(queued|added|paid|failed)$/.test(i.cart.status); });
+    if (justAdded) body.appendChild(el('p', 'done-line', '✓ ' + justAdded + ' track' + (justAdded === 1 ? '' : 's') + ' going into your carts'));
+    if (!carted.length) { body.appendChild(el('p', 'hint', 'Nothing in your carts right now. Tap Buy tracks on the To get tab to pick some.')); return; }
+    var p = el('p', 'hint', 'Your laptop adds them to the carts in your own Chrome (it checks every evening at 5:36, or ask Claude to run it now). Then pay on each store. Once you’ve bought them, they’re downloaded in lossless, filed by genre, the old copies are replaced, and they move to In library.');
+    body.appendChild(p);
+    ['Beatport', 'Bandcamp'].forEach(function (store) {
+      var rows = carted.filter(function (i) { return i.cart.store === store && i.cart.status !== 'failed'; });
+      if (!rows.length) return;
+      var card = el('div', 'store-card');
+      var h = el('div', 'store-h'); h.appendChild(el('div', 'store-logo ' + (store === 'Beatport' ? 'bp' : 'bc'), store === 'Beatport' ? 'BP' : 'bc'));
+      var cost = 0; rows.forEach(function (i) { cost += i.cart.priceValue != null ? i.cart.priceValue : 1; });
+      var q = rows.filter(function (i) { return i.cart.status === 'queued'; }).length, a = rows.filter(function (i) { return i.cart.status === 'added'; }).length, pd = rows.filter(function (i) { return i.cart.status === 'paid'; }).length;
+      var t = el('div'); t.appendChild(el('b', null, store));
+      t.appendChild(el('span', null, rows.length + ' track' + (rows.length === 1 ? '' : 's') + ' · about ' + money(cost) + (q ? ' · ' + q + ' waiting for your laptop' : '') + (a ? ' · ' + a + ' in cart' : '') + (pd ? ' · ' + pd + ' bought' : '')));
+      h.appendChild(t); card.appendChild(h);
+      var ul = el('ul', 'store-tracks'); rows.forEach(function (i) { ul.appendChild(el('li', null, displayName(i) + (i.cart.price ? ' · ' + i.cart.price : ''))); }); card.appendChild(ul);
+      var acts = el('div', 'store-acts');
+      var cartUrl = CART_URL[store] || (rows.filter(function (i) { return i.cart.cartUrl; })[0] || rows[0]).cart.cartUrl || rows[rows.length - 1].cart.url;
+      if (a) acts.appendChild(link('btn primary', 'Open ' + store + ' cart ↗', cartUrl));
+      var unpaid = rows.filter(function (i) { return i.cart.status === 'added'; });
+      if (unpaid.length) {
+        var paid = el('button', 'btn secondary', 'I’ve paid for these'); paid.type = 'button';
+        paid.addEventListener('click', function () { unpaid.forEach(function (i) { i.cart.status = 'paid'; i.cart.paidAt = Date.now(); commit(i); }); renderCarts(); });
+        acts.appendChild(paid);
+      }
+      var waiting = rows.filter(function (i) { return i.cart.status === 'queued' || i.cart.status === 'added'; });
+      if (waiting.length) {
+        var cancel = el('button', 'ghost', 'Take these off the list'); cancel.type = 'button';
+        cancel.addEventListener('click', function () { waiting.forEach(function (i) { delete i.cart; commit(i); }); renderCarts(); renderBadge(); });
+        acts.appendChild(cancel);
+      }
+      card.appendChild(acts);
+      body.appendChild(card);
+    });
+    var failed = carted.filter(function (i) { return i.cart.status === 'failed'; });
+    if (failed.length) {
+      var card2 = el('div', 'store-card');
+      var h2 = el('div', 'store-h'); h2.appendChild(el('div', 'store-logo warn', '!'));
+      var t2 = el('div'); t2.appendChild(el('b', null, 'Couldn’t add')); t2.appendChild(el('span', null, failed.length + ' track' + (failed.length === 1 ? '' : 's') + ' · open them to buy by hand'));
+      h2.appendChild(t2); card2.appendChild(h2);
+      failed.forEach(function (i) {
+        var r = el('div', 'store-acts');
+        r.appendChild(link('btn secondary', displayName(i) + ' ↗', i.cart.url));
+        var x = el('button', 'ghost', 'Dismiss'); x.type = 'button';
+        x.addEventListener('click', function () { delete i.cart; commit(i); renderCarts(); });
+        r.appendChild(x);
+        if (i.cart.note) card2.appendChild(el('p', 'hint', displayName(i) + ': ' + i.cart.note));
+        card2.appendChild(r);
+      });
+      body.appendChild(card2);
+    }
+  }
+
   $('sort').addEventListener('change', function () { state.sort = this.value; renderCrate(); });
   $('mix-clear').addEventListener('click', function () { state.mix = null; renderCrate(); });
   $('copy-list').addEventListener('click', function () {
-    var lines = sorted(liveItems().filter(function (i) { return inFilter(i, state.filter); })).map(function (i) {
+    var lines = sorted(crateItems(state.tab || 'get')).map(function (i) {
       var g = group(i);
-      return (g === 'got' ? '[x] ' : '[ ] ') + displayName(i) + (summaryLine(i) ? '  (' + summaryLine(i) + ')' : '');
+      return (g === 'got' || i.deleted ? '[x] ' : '[ ] ') + displayName(i) + (summaryLine(i) ? '  (' + summaryLine(i) + ')' : '');
     });
     copyText(lines.join('\n'), $('copy-list'), 'Copy list');
   });
@@ -1412,7 +1568,7 @@
     runQueue(files.map(function (f) { return f.query; }), 'upgrade', function (n) { return { file: files[n].name, from: 'upgrade' }; }, function (d, n) { btn.textContent = 'Looking up ' + d + ' of ' + n + '…'; })
       .then(function (items) {
         btn.disabled = false; btn.textContent = label;
-        state.filter = 'upgrade';
+        state.tab = 'get';
         var s = $('check-status'); s.className = 'status';
         s.textContent = 'Added to your crate: ' + batchSummary(items) + '. ';
         var open = el('button', 'linkish', 'Open crate'); open.type = 'button';
@@ -1440,6 +1596,7 @@
   async function initStore() {
     state.items = loadLocal();
     saveLocal(); renderBadge(); renderRecent();
+    if (!$('view-crate').hidden) renderCrate();
     var hashKey = (location.hash.match(/^#sync-([A-Za-z0-9_-]{24,64})$/) || [])[1];
     var claudeApi = window.claude && typeof window.claude.use === 'function';
     if (claudeApi) {

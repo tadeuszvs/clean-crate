@@ -173,6 +173,53 @@ a.item:hover { background: var(--paper); }
 .tile span { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .tile.accent { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .tile.accent span { color: inherit; opacity: .85; }
+.crate-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.crate-top h2 { margin: 0; }
+.gear { width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--panel); color: var(--muted); font-size: 19px; padding: 0; display: grid; place-items: center; cursor: pointer; flex: none; }
+.gear[aria-expanded="true"] { color: var(--ink); border-color: var(--ink); }
+.crate-sum { margin: 4px 0 0; }
+.crate-settings { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--panel); }
+.crate-settings details.sync.sync-top { margin: 0; padding: 0; border: 0; background: none; }
+.seg { display: flex; padding: 4px; gap: 4px; border-radius: 14px; background: var(--panel); border: 1.5px solid var(--line); }
+.seg button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 9px 4px; border-radius: 10px; border: 0; background: none; color: var(--muted); font-weight: 700; font-size: 14px; cursor: pointer; }
+.seg button small { font-weight: 600; font-size: 12px; opacity: .85; font-variant-numeric: tabular-nums; }
+.seg button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+.buy-start { width: 100%; font-size: 16px; padding: 15px; }
+.buy-head { display: flex; flex-direction: column; gap: 8px; }
+.buy-head-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.buy-head-top b { font-family: var(--display); font-size: 17px; }
+.buy-head .hint { margin: 0; }
+.quick { display: flex; gap: 8px; flex-wrap: wrap; }
+.quick button { padding: 8px 12px; border-radius: 999px; border: 1.5px solid var(--line); background: transparent; color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; }
+.sec-h { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 8px 2px -4px; }
+.crate-list { display: flex; flex-direction: column; gap: 12px; }
+.sec-h h3 { margin: 0; font-family: var(--display); font-size: 19px; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.sec-h span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.sec-note { margin: 0 2px; color: var(--muted); font-size: 13px; }
+details.genre > summary .gsel { font: inherit; font-family: var(--body); font-size: 12.5px; font-weight: 700; color: var(--accent); background: none; border: 0; padding: 0 4px; cursor: pointer; }
+.tag-low { background: rgba(227, 172, 82, .16); color: var(--warn); }
+.tag-lossy { background: rgba(242, 112, 138, .14); color: var(--bad); }
+.tag-cart { background: rgba(145, 142, 255, .18); color: var(--accent); }
+.big-check:disabled { opacity: .3; cursor: not-allowed; }
+.cart-note { width: 100%; text-align: left; padding: 12px 16px; border-radius: 14px; border: 1.5px solid var(--accent); background: rgba(145, 142, 255, .1); color: var(--ink); font-weight: 600; font-size: 14px; cursor: pointer; }
+.buybar { position: sticky; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 12px 18px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.buybar b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.buybar small { display: block; font-size: 12px; font-weight: 600; opacity: .8; }
+.buybar button { background: var(--accent-ink); color: var(--accent); border: 0; border-radius: 12px; padding: 11px 14px; font-weight: 700; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.buybar button:disabled { opacity: .5; cursor: not-allowed; }
+.carts { display: flex; flex-direction: column; gap: 14px; }
+.store-card { padding: 16px; border-radius: 18px; background: var(--panel); border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.store-h { display: flex; align-items: center; gap: 12px; }
+.store-logo { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: 14px; flex: none; }
+.store-logo.bp { background: #01FF95; color: #111; }
+.store-logo.bc { background: #1DA0C3; color: #fff; }
+.store-logo.warn { background: rgba(227, 172, 82, .16); color: var(--warn); }
+.store-h b { display: block; font-family: var(--display); font-size: 17px; }
+.store-h span { font-size: 13px; color: var(--muted); }
+.store-tracks { margin: 0; padding: 0; list-style: none; font-size: 13.5px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.store-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.store-acts .btn { flex: 1 1 auto; text-align: center; }
+.done-line { color: var(--good); font-weight: 700; }
 .crate-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .track { display: flex; align-items: flex-start; gap: 14px; padding: 18px 16px; border-top: 1px solid var(--line); }
 .track:first-child { border-top: 0; }
@@ -370,35 +417,13 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 
   <!-- CRATE -->
   <section class="view" id="view-crate" aria-labelledby="h-crate" hidden>
-    <h2 id="h-crate">Your crate</h2>
-    <details class="sync sync-top" id="sync-card">
-      <summary>Connect your phone or another device</summary>
-      <p class="hint" id="sync-text"></p>
-      <div id="sync-off" class="row" hidden>
-        <button class="secondary" type="button" id="sync-start">Turn on sync</button>
-      </div>
-      <div id="sync-on" hidden>
-        <p class="hint" style="margin-bottom: 8px">Open this link once on each phone or computer to connect it. Keep it private: anyone with the link can see and change your crate.</p>
-        <p class="code" id="sync-link"></p>
-        <div class="row" style="margin-top: 10px">
-          <button class="ghost" type="button" id="sync-copy">Copy link</button>
-          <button class="ghost danger" type="button" id="sync-stop">Stop syncing this device</button>
-        </div>
-      </div>
-      <div class="row" id="sync-join-row">
-        <label class="sr" for="sync-join">Paste a sync link</label>
-        <input type="text" id="sync-join" placeholder="Paste a sync link from another device" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <button class="ghost" type="button" id="sync-join-go">Connect</button>
-      </div>
-    </details>
-    <div class="total" id="totals"></div>
-    <div class="mixbar" id="mixbar" hidden>
-      <span id="mix-label"></span>
-      <button type="button" id="mix-clear">Show all</button>
+    <div class="crate-top">
+      <h2 id="h-crate">Your crate</h2>
+      <button class="gear" type="button" id="crate-gear" aria-expanded="false" aria-controls="crate-settings" aria-label="Crate settings">&#9881;</button>
     </div>
-    <div class="crate-tools" id="crate-tools">
-      <div class="chips" id="filters" role="group" aria-label="Show"></div>
-      <label class="row" style="gap: 8px"><span class="hint">Sort</span>
+    <p class="hint crate-sum" id="crate-sum"></p>
+    <div class="crate-settings" id="crate-settings" hidden>
+      <label class="row" style="gap: 8px"><span class="hint">Sort tracks by</span>
         <select id="sort">
           <option value="genre">Genre</option>
           <option value="new">Newest</option>
@@ -407,21 +432,56 @@ canvas.spec { width: 100%; height: 170px; display: block; }
           <option value="key">Key (Camelot)</option>
         </select>
       </label>
-    </div>
-    <div class="selbar" id="selbar" hidden role="region" aria-label="Selected tracks">
-      <span id="sel-count" aria-live="polite"></span>
-      <div class="sel-acts">
-        <button type="button" id="sel-all">Select all</button>
-        <button type="button" id="sel-got">Mark as got</button>
-        <button type="button" id="sel-del" class="sel-danger">Delete</button>
-        <button type="button" id="sel-clear">Cancel</button>
+      <div class="row">
+        <button class="ghost" type="button" id="recheck-all">Re-check prices</button>
+        <button class="ghost" type="button" id="copy-list">Copy list</button>
       </div>
+      <details class="sync sync-top" id="sync-card">
+        <summary>Connect your phone or another device</summary>
+        <p class="hint" id="sync-text"></p>
+        <div id="sync-off" class="row" hidden>
+          <button class="secondary" type="button" id="sync-start">Turn on sync</button>
+        </div>
+        <div id="sync-on" hidden>
+          <p class="hint" style="margin-bottom: 8px">Open this link once on each phone or computer to connect it. Keep it private: anyone with the link can see and change your crate.</p>
+          <p class="code" id="sync-link"></p>
+          <div class="row" style="margin-top: 10px">
+            <button class="ghost" type="button" id="sync-copy">Copy link</button>
+            <button class="ghost danger" type="button" id="sync-stop">Stop syncing this device</button>
+          </div>
+        </div>
+        <div class="row" id="sync-join-row">
+          <label class="sr" for="sync-join">Paste a sync link</label>
+          <input type="text" id="sync-join" placeholder="Paste a sync link from another device" autocapitalize="off" autocorrect="off" spellcheck="false">
+          <button class="ghost" type="button" id="sync-join-go">Connect</button>
+        </div>
+      </details>
     </div>
-    <div class="list" id="crate-list"></div>
+    <div class="seg" id="crate-tabs" role="tablist" aria-label="Crate sections">
+      <button type="button" role="tab" data-tab="get" id="tab-get"><span>To get</span><small id="n-get"></small></button>
+      <button type="button" role="tab" data-tab="waiting" id="tab-waiting"><span>Free &amp; waiting</span><small id="n-waiting"></small></button>
+      <button type="button" role="tab" data-tab="library" id="tab-library"><span>In library</span><small id="n-library"></small></button>
+    </div>
+    <button class="cart-note" type="button" id="cart-note" hidden></button>
+    <div class="mixbar" id="mixbar" hidden>
+      <span id="mix-label"></span>
+      <button type="button" id="mix-clear">Show all</button>
+    </div>
+    <button class="btn primary buy-start" type="button" id="buy-start">Buy tracks</button>
+    <div class="buy-head" id="buy-head" hidden>
+      <div class="buy-head-top"><b id="buy-count">Pick the tracks to buy</b><button class="linkish" type="button" id="buy-cancel">Cancel</button></div>
+      <p class="hint">Each track is bought as the cheapest lossless copy (Beatport WAV or Bandcamp FLAC). Upgrades first.</p>
+      <div class="quick" id="buy-quick"></div>
+    </div>
+    <div class="crate-list" id="crate-list"></div>
     <p class="empty" id="crate-empty">Nothing here yet. Every track you look up on Dig lands here with its price, BPM and key.</p>
-    <div class="row">
-      <button class="ghost" type="button" id="recheck-all">Re-check prices</button>
-      <button class="ghost" type="button" id="copy-list">Copy list</button>
+    <div class="buybar" id="buybar" hidden role="region" aria-label="Selected tracks">
+      <div><b id="buybar-total"></b><small id="buybar-split"></small></div>
+      <button type="button" id="buybar-go">Add to carts &rarr;</button>
+    </div>
+    <div class="carts" id="carts" hidden>
+      <div class="crate-top"><h2>Carts</h2><button class="gear" type="button" id="carts-close" aria-label="Close carts">&#10005;</button></div>
+      <div id="carts-body"></div>
     </div>
   </section>
 
