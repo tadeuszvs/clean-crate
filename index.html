@@ -1419,6 +1419,10 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       if (!sc && /soundcloud/i.test(s.store) && /^https:\/\/(www\.)?soundcloud\.com\/[^/]+\/[^/?#]+/.test(s.url) && officialUrl(s.url, i)) sc = s.url;
     });
     if (!sc && i.soundcloud && /^https:\/\/(www\.)?soundcloud\.com\/[^/]+\/[^/?#]+/.test(i.soundcloud) && officialUrl(i.soundcloud, i)) sc = i.soundcloud;
+    var sv = i.saved || {};
+    if (sv.appleNote) apple = null;                         // a match he/we rejected stays rejected
+    if (sv.scNote) sc = null;
+    if (sc && /demo|snippet|preview|reprise|teaser/i.test(sc) && !/demo|snippet|preview|reprise|teaser/i.test(i.q || '')) sc = null;
     if (i.from === 'apple music playlist') apple = null;   // already in his Apple Music library
     if (i.from === 'soundcloud like') sc = null;           // already liked
     return { apple: apple, sc: sc };
