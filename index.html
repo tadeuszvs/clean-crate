@@ -1422,14 +1422,16 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     item.updatedAt = Date.now();
     var i = state.items.indexOf(item);
     if (i < 0) { var j = -1; state.items.forEach(function (x, n) { if (x.id === item.id) j = n; }); if (j >= 0) state.items[j] = item; else state.items.push(item); }
-    saveLocal();
     if (remote.mode === 'claude') {
       var ref = remote.col.doc(item.id);
       (item.deleted ? ref.delete() : ref.set(JSON.parse(JSON.stringify(item)))).catch(function () { setDot('Could not save that change', 'bad'); });
     } else if (remote.mode === 'kv') schedulePush();
-    renderBadge();
-    if (!$('view-crate').hidden) renderCrate();
+    // Batch the save and redraw: a re-check commits hundreds of tracks in a row, and redrawing the whole
+    // crate after each one froze the page (Dec 2, 2026).
+    clearTimeout(commitTimer);
+    commitTimer = setTimeout(function () { saveLocal(); renderBadge(); if (!$('view-crate').hidden) renderCrate(); }, 250);
   }
+  var commitTimer = null;
   function removeItem(item) { item.deleted = true; commit(item); }
   /* A track leaves the crate once a Club ready or Good enough copy is in Rekordbox Assets. */
   /* A free file counts only when it comes from the artist (or their label's link page), not a random re-upload. */
