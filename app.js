@@ -208,16 +208,27 @@
     if (sv.appleNote) apple = null;                         // a match he/we rejected stays rejected
     if (sv.scNote) sc = null;
     if (sc && /demo|snippet|preview|reprise|teaser/i.test(sc) && !/demo|snippet|preview|reprise|teaser/i.test(i.q || '')) sc = null;
+    // Apple Music wins (Dec 2, 2026: "if a song is added or in my apple music library, it does not need to
+    // (and should not) be in my soundcloud likes"). SoundCloud likes are only for tracks not on Apple Music.
+    var onApple = !!apple || i.from === 'apple music playlist' || !!sv.apple;
     if (i.from === 'apple music playlist') apple = null;   // already in his Apple Music library
-    if (i.from === 'soundcloud like') sc = null;           // already liked
+    if (i.from === 'soundcloud like') { sc = null; apple = null; }  // his own like: left as is (asked him Dec 2)
+    if (onApple) sc = null;
     return { apple: apple, sc: sc };
   }
+  // A SoundCloud like Clean Crate made for a track that is (or is going) in his Apple Music library gets undone.
+  function likedByUs(i) { var sv = i.saved || {}; if (sv.scRemovedAt) return false; return !!sv.sc || (i.pushTo === 'soundcloud' && !!i.pushedAt); }
   function markSave() {
     var n = 0;
     state.items.forEach(function (i) {
       if (i.deleted && !i.cleanedAt) return;               // skipped/removed tracks: leave alone
-      var t = saveTargets(i), cur = i.save || {};
+      var t = saveTargets(i), cur = i.save || {}, sv = i.saved || {};
       if (cur.apple !== t.apple || cur.sc !== t.sc) { i.save = t; i.updatedAt = Date.now(); n++; }
+      // a dig pick waiting for a SoundCloud like goes to Apple Music instead when it's there
+      if (t.apple && i.pushTo === 'soundcloud' && !i.pushedAt) { delete i.pushTo; i.updatedAt = Date.now(); n++; }
+      var unlike = i.from !== 'soundcloud like' && likedByUs(i) && !!(t.apple || sv.apple);
+      if (unlike && !i.unlike) { i.unlike = true; i.unlikeUrl = cur.sc || i.pushUrl || i.soundcloud || null; i.updatedAt = Date.now(); n++; }
+      if (!unlike && i.unlike) { delete i.unlike; delete i.unlikeUrl; i.updatedAt = Date.now(); n++; }
     });
     if (n) { saveLocal(); if (remote.mode === 'kv') schedulePush(); }
   }

@@ -474,7 +474,10 @@ func setStatus(items []map[string]any, errText string) {
 			if save != nil && str(save["apple"]) != "" && (saved == nil || saved["apple"] == nil) {
 				pend = true
 			}
-			if save != nil && str(save["sc"]) != "" && (saved == nil || saved["sc"] == nil) {
+			if save != nil && str(save["sc"]) != "" && str(save["apple"]) == "" && (saved == nil || saved["sc"] == nil) {
+				pend = true
+			}
+			if i["unlike"] == true { // a Clean Crate SoundCloud like to undo: the track is in Apple Music
 				pend = true
 			}
 			if pend {
