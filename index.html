@@ -189,7 +189,7 @@ a.item:hover { background: var(--paper); }
 .gear[aria-expanded="true"] { color: var(--ink); border-color: var(--ink); }
 .crate-sum { margin: 4px 0 0; }
 .lib-opt { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 6px 0; }
-.lib-opt input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent, #222); }
+.lib-opt input[type=checkbox], .lib-opt input[type=radio] { width: 22px; height: 22px; accent-color: var(--accent, #222); }
 .lib-sub { padding-left: 32px; color: var(--muted, #666); }
 .lib-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
 .lib-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
@@ -479,6 +479,20 @@ canvas.spec { width: 100%; height: 170px; display: block; }
           <ul class="lib-list" id="lib-cleanup-list"></ul>
           <div class="row" style="margin-top: 10px"><button class="secondary" type="button" id="lib-approve">Approve cleanup</button></div>
         </div>
+      </details>
+      <details class="sync sync-top" id="dj-card">
+        <summary>DJ software &amp; quality</summary>
+        <label class="lib-opt">DJ software <select id="dj-app">
+          <option value="rekordbox">Rekordbox</option><option value="serato">Serato DJ</option><option value="traktor">Traktor</option>
+          <option value="engine">Engine DJ</option><option value="virtualdj">VirtualDJ</option><option value="djay">djay</option><option value="none">None</option>
+        </select></label>
+        <p class="hint" id="dj-hint" style="margin: 4px 0 10px"></p>
+        <p class="hint" style="margin: 8px 0 4px">Low-quality downloads</p>
+        <label class="lib-opt"><input type="radio" name="dj-low" value="separate"> Keep them in a separate low-quality folder (recommended)</label>
+        <label class="lib-opt"><input type="radio" name="dj-low" value="main"> Put them in my DJ folder anyway</label>
+        <label class="lib-opt"><input type="radio" name="dj-low" value="downloads"> Leave them in Downloads</label>
+        <p class="hint" style="margin-top: 4px">Either way they stay in To get as upgrades until a better copy is found. Changing this applies to new downloads; files already filed stay where they are so your DJ software doesn't lose them.</p>
+        <p class="hint" id="dj-saved" style="margin-top: 6px"></p>
       </details>
       <details class="sync sync-top" id="sync-card">
         <summary>Connect your phone or another device</summary>
@@ -1523,7 +1537,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
      a song on Apple Music lives there and is NOT in his SoundCloud likes. Settings ride along in the crate
      as a hidden record (kind 'prefs') so the phone, the laptop and the hourly job all see them. */
   var PREFS_ID = '__prefs';
-  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null };
+  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null, dj: 'rekordbox', lowQuality: 'separate' };
   function prefsItem() { for (var k = 0; k < state.items.length; k++) if (state.items[k].id === PREFS_ID) return state.items[k]; return null; }
   function prefs() {
     var p = (prefsItem() || {}).prefs || {}, d = JSON.parse(JSON.stringify(DEFAULT_PREFS));
@@ -1631,6 +1645,28 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     var note = $('lib-note');
     note.hidden = !pending.length;
     note.textContent = 'Library cleanup ready: ' + pending.length + ' song' + (pending.length === 1 ? '' : 's') + ' to keep in one place. Review →';
+  }
+  var DJ_HINTS = {
+    rekordbox: 'New tracks wait in a "Clean Crate" list under rekordbox xml, and drop off it once Rekordbox has them. When the bell says tracks are ready: right-click Clean Crate → Import Playlist, and Rekordbox analyzes them. One-time setup: Preferences → Advanced → Database → rekordbox xml → Imported Library → pick rekordbox.xml in your DJ folder\'s _Clean Crate folder; then Preferences → View → Layout → tick rekordbox xml.',
+    serato: 'Serato support is on the way. For now, drag the new tracks from your DJ folder into Serato.',
+    traktor: 'Traktor can do this on its own: Preferences → File Management → add your DJ folder under Music Folders, tick "Import Music-Folders at Startup", and turn on "Analyze new imported tracks".',
+    engine: 'Engine DJ support is on the way. For now, add your DJ folder in Engine DJ with auto-analysis on.',
+    virtualdj: 'VirtualDJ support is on the way. For now, browse to your DJ folder in VirtualDJ and analyze new files.',
+    djay: 'djay can do this on its own: Settings → Library → Import → add the folders where new tracks land.',
+    none: 'New tracks are filed into your DJ folder by genre.'
+  };
+  function renderDJ() {
+    if (!$('dj-card')) return;
+    var P = prefs();
+    $('dj-app').value = P.dj;
+    $('dj-hint').textContent = DJ_HINTS[P.dj] || '';
+    Array.prototype.forEach.call(document.querySelectorAll('input[name=dj-low]'), function (r) { r.checked = r.value === P.lowQuality; });
+  }
+  if ($('dj-card')) {
+    $('dj-app').addEventListener('change', function () { setPrefs({ dj: this.value }); $('dj-saved').textContent = 'Saved.'; renderDJ(); });
+    Array.prototype.forEach.call(document.querySelectorAll('input[name=dj-low]'), function (r) {
+      r.addEventListener('change', function () { if (this.checked) { setPrefs({ lowQuality: this.value }); $('dj-saved').textContent = 'Saved. Applies to the next download.'; renderDJ(); } });
+    });
   }
   function libSave(patch) { setPrefs(patch); $('lib-saved').textContent = 'Saved. Applies within the hour.'; renderLibraries(); }
   if ($('lib-card')) {
@@ -2502,7 +2538,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
   function costOf(items) { var c = 0; items.forEach(function (i) { var o = buyOption(i); if (o) c += o.priceValue != null ? o.priceValue : 1; }); return c; }
 
   function renderCrate() {
-    renderLibraries(); renderBell();
+    renderLibraries(); renderDJ(); renderBell();
     if (!state.tab) state.tab = 'get';
     if (!$('carts').hidden) { renderCarts(); renderBadge(); return; }
     var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library');

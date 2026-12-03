@@ -189,7 +189,7 @@ a.item:hover { background: var(--paper); }
 .gear[aria-expanded="true"] { color: var(--ink); border-color: var(--ink); }
 .crate-sum { margin: 4px 0 0; }
 .lib-opt { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 6px 0; }
-.lib-opt input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent, #222); }
+.lib-opt input[type=checkbox], .lib-opt input[type=radio] { width: 22px; height: 22px; accent-color: var(--accent, #222); }
 .lib-sub { padding-left: 32px; color: var(--muted, #666); }
 .lib-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
 .lib-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
@@ -479,6 +479,20 @@ canvas.spec { width: 100%; height: 170px; display: block; }
           <ul class="lib-list" id="lib-cleanup-list"></ul>
           <div class="row" style="margin-top: 10px"><button class="secondary" type="button" id="lib-approve">Approve cleanup</button></div>
         </div>
+      </details>
+      <details class="sync sync-top" id="dj-card">
+        <summary>DJ software &amp; quality</summary>
+        <label class="lib-opt">DJ software <select id="dj-app">
+          <option value="rekordbox">Rekordbox</option><option value="serato">Serato DJ</option><option value="traktor">Traktor</option>
+          <option value="engine">Engine DJ</option><option value="virtualdj">VirtualDJ</option><option value="djay">djay</option><option value="none">None</option>
+        </select></label>
+        <p class="hint" id="dj-hint" style="margin: 4px 0 10px"></p>
+        <p class="hint" style="margin: 8px 0 4px">Low-quality downloads</p>
+        <label class="lib-opt"><input type="radio" name="dj-low" value="separate"> Keep them in a separate low-quality folder (recommended)</label>
+        <label class="lib-opt"><input type="radio" name="dj-low" value="main"> Put them in my DJ folder anyway</label>
+        <label class="lib-opt"><input type="radio" name="dj-low" value="downloads"> Leave them in Downloads</label>
+        <p class="hint" style="margin-top: 4px">Either way they stay in To get as upgrades until a better copy is found. Changing this applies to new downloads; files already filed stay where they are so your DJ software doesn't lose them.</p>
+        <p class="hint" id="dj-saved" style="margin-top: 6px"></p>
       </details>
       <details class="sync sync-top" id="sync-card">
         <summary>Connect your phone or another device</summary>

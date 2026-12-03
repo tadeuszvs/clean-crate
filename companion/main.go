@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.11"
+const version = "companion-1.12"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -343,15 +343,16 @@ func tick(force bool) bool {
 			}
 		}
 	}
+	cc := filepath.Join(cfg.Assets, "_Clean Crate")
+	if len(queue) > 0 && !cfg.DryRun {
+		appendText(filepath.Join(cc, "rekordbox-queue.jsonl"), strings.Join(queue, "\n")+"\n")
+	}
+	rekordboxSync(items, len(queue) > 0)
 	if p := noticesPatch(items); p != nil {
 		patches["__notices"] = p
 	}
 	if err := saveCrate(patches); err != nil {
 		log.Println("crate save:", err)
-	}
-	cc := filepath.Join(cfg.Assets, "_Clean Crate")
-	if len(queue) > 0 && !cfg.DryRun {
-		appendText(filepath.Join(cc, "rekordbox-queue.jsonl"), strings.Join(queue, "\n")+"\n")
 	}
 	if len(logRows) > 0 && !cfg.DryRun {
 		var b bytes.Buffer
@@ -390,7 +391,8 @@ func handle(f string, items []map[string]any, patches map[string]map[string]any,
 	row := func(file, result string) {
 		*logRows = append(*logRows, []string{day, artist, title, "id=" + id, file, g.Grade, result})
 	}
-	if g.Grade == "low" {
+	low, mode := g.Grade == "low", lowMode(items)
+	if low && mode == "downloads" {
 		if !cfg.DryRun {
 			moveInto(f, filepath.Join(cfg.Downloads, "Clean Crate low quality"))
 		}
@@ -413,14 +415,22 @@ func handle(f string, items []map[string]any, patches map[string]map[string]any,
 		return err == nil && fi.IsDir()
 	}
 	folder := folderFor(item, final, exists)
+	// low quality: its own folder (default), never the main DJ folder, unless the user allows it
+	root, prefix := cfg.Assets, ""
+	if low && mode == "separate" {
+		root, prefix = lowRoot(), "BADQUALITY/"
+		if fi, err := os.Stat(filepath.Join(root, filepath.FromSlash(folder)+" BADQUALITY")); err == nil && fi.IsDir() {
+			folder += " BADQUALITY"
+		}
+	}
 	name := safeName(strings.TrimSpace(map[bool]string{true: artist + " - ", false: ""}[artist != ""]+title)) + strings.ToLower(filepath.Ext(final))
 	rel := folder + "/" + name
-	dst := filepath.Join(cfg.Assets, filepath.FromSlash(rel))
+	dst := filepath.Join(root, filepath.FromSlash(rel))
 	if !cfg.DryRun {
 		os.MkdirAll(filepath.Dir(dst), 0o755)
 		if _, err := os.Stat(dst); err == nil {
 			rel = folder + "/" + strings.TrimSuffix(name, filepath.Ext(name)) + " (new)" + filepath.Ext(name)
-			dst = filepath.Join(cfg.Assets, filepath.FromSlash(rel))
+			dst = filepath.Join(root, filepath.FromSlash(rel))
 		}
 		if err := copyFile(final, dst); err != nil {
 			log.Println("copy:", err)
@@ -431,8 +441,10 @@ func handle(f string, items []map[string]any, patches map[string]map[string]any,
 		}
 	}
 	// the low-quality copy it replaces goes to the Recycle Bin (only after the new copy is filed)
+	rel = prefix + rel
 	replaced := ""
-	if low := lowCopyRel(item); low != "" {
+	if lc := lowCopyRel(item); lc != "" && !low {
+		low := lc
 		if lp, lrel := resolveLow(low, item); lp != "" && !samePath(lp, dst) {
 			replaced = lrel
 			if !cfg.DryRun {
@@ -451,15 +463,21 @@ func handle(f string, items []map[string]any, patches map[string]map[string]any,
 	}
 	patch := map[string]any{"status": "got", "libraryFile": rel, "libraryGrade": g.Grade,
 		"companion": map[string]any{"at": time.Now().UnixMilli(), "result": "filed", "file": rel}}
+	if low {
+		// still wanted: stays in To get as an upgrade
+		delete(patch, "status")
+		patch["from"], patch["file"] = "upgrade", rel
+		patch["lastDownload"] = map[string]any{"at": time.Now().UnixMilli(), "grade": "low", "codec": g.Codec, "kbps": g.Kbps}
+	}
 	if c, ok := item["cart"].(map[string]any); ok && str(c["status"]) != "" {
 		patch["cart.status"] = "done"
 	}
 	patches[id] = patch
-	q, _ := json.Marshal(map[string]any{"at": time.Now().UTC().Format(time.RFC3339), "import": rel,
+	q, _ := json.Marshal(map[string]any{"at": time.Now().UTC().Format(time.RFC3339), "import": rel, "low": low,
 		"replaced": nilIfEmpty(replaced), "track": str(item["q"])})
 	*queue = append(*queue, string(q))
 	row(rel, "filed by companion"+map[bool]string{true: "; replaced " + replaced, false: ""}[replaced != ""])
-	addRecent(artist+" - "+title, "filed in "+folder+" ("+g.Label+")")
+	addRecent(artist+" - "+title, "filed in "+map[bool]string{true: "low-quality folder ", false: ""}[prefix != ""]+folder+" ("+g.Label+")")
 	log.Println("filed", rel, g.Grade, "replaced:", replaced)
 	return "filed"
 }
@@ -469,7 +487,7 @@ func resolveLow(low string, item map[string]any) (string, string) {
 	low = filepath.ToSlash(low)
 	root, rel := cfg.Assets, low
 	if strings.HasPrefix(low, "BADQUALITY/") {
-		root, rel = cfg.Bad, strings.TrimPrefix(low, "BADQUALITY/")
+		root, rel = lowRoot(), strings.TrimPrefix(low, "BADQUALITY/")
 	}
 	if root == "" {
 		return "", ""
@@ -731,10 +749,7 @@ var urlRe = regexp.MustCompile(`https?://\S+`)
 // noticesPatch mirrors _Clean Crate/needs-you.md (written by the laptop jobs) into the crate record
 // "__notices", so the app's "Needs you" bell shows them on every device. Nil when unchanged.
 func noticesPatch(items []map[string]any) map[string]any {
-	b, err := os.ReadFile(filepath.Join(cfg.Assets, "_Clean Crate", "needs-you.md"))
-	if err != nil {
-		return nil
-	}
+	b, _ := os.ReadFile(filepath.Join(cfg.Assets, "_Clean Crate", "needs-you.md"))
 	list := []any{}
 	head := ""
 	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n") {
@@ -757,6 +772,9 @@ func noticesPatch(items []map[string]any) map[string]any {
 			list = append(list, n)
 		}
 	}
+	for _, n := range extraNotices {
+		list = append(list, n)
+	}
 	var cur any
 	for _, i := range items {
 		if str(i["id"]) == "__notices" {
@@ -769,4 +787,38 @@ func noticesPatch(items []map[string]any) map[string]any {
 		return nil
 	}
 	return map[string]any{"__create": true, "kind": "notices", "deleted": true, "q": "(needs you notes)", "list": list}
+}
+
+// lowRoot: where low-quality files live (the configured BADQUALITY folder, else "<DJ folder> Low quality").
+func lowRoot() string {
+	if cfg.Bad != "" {
+		return cfg.Bad
+	}
+	if cfg.Assets == "" {
+		return ""
+	}
+	return cfg.Assets + " Low quality"
+}
+
+// prefStr reads a Clean Crate setting saved by the app.
+func prefStr(items []map[string]any, key, def string) string {
+	for _, i := range items {
+		if str(i["id"]) == "__prefs" {
+			if p, ok := i["prefs"].(map[string]any); ok {
+				if v := str(p[key]); v != "" {
+					return v
+				}
+			}
+		}
+	}
+	return def
+}
+
+// lowMode: what happens to low-quality downloads — "separate" (default), "main" or "downloads".
+func lowMode(items []map[string]any) string {
+	switch m := prefStr(items, "lowQuality", "separate"); m {
+	case "main", "downloads":
+		return m
+	}
+	return "separate"
 }

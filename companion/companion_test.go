@@ -2,7 +2,10 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf16"
 )
 
 func gen(t *testing.T, out string, args ...string) {
@@ -101,11 +105,14 @@ func TestEndToEnd(t *testing.T) {
 	if by["b1"]["status"] != "get" {
 		t.Fatal("VIP version was filed")
 	}
-	if by["c1"]["status"] != "get" || by["c1"]["lastDownload"] == nil {
-		t.Fatalf("low download handled wrong: %v", by["c1"])
+	if c := by["c1"]; c["status"] != "get" || c["lastDownload"] == nil || c["from"] != "upgrade" || !strings.HasPrefix(str(c["libraryFile"]), "BADQUALITY/UKG/") {
+		t.Fatalf("low download handled wrong: %v", c)
 	}
-	if _, err := os.Stat(filepath.Join(dl, "Clean Crate low quality", "Céline X - Low One.mp3")); err != nil {
-		t.Fatal("low file not moved aside")
+	if m, _ := filepath.Glob(filepath.Join(bad, "UKG", "C*X - Low One.mp3")); len(m) != 1 {
+		t.Fatal("low file not filed in the low-quality folder")
+	}
+	if m, _ := filepath.Glob(filepath.Join(assets, "UKG", "C*X - Low One.mp3")); len(m) != 0 {
+		t.Fatal("low file reached the main DJ folder")
 	}
 	d := by["d1"]
 	if d["libraryFile"] != "House/DJ Echo - Sunrise Groove.flac" {
@@ -151,6 +158,7 @@ func TestNoArtistPurchase(t *testing.T) {
 }
 
 func TestNotices(t *testing.T) {
+	extraNotices = nil
 	root := t.TempDir()
 	cfg = Config{Assets: root}
 	os.MkdirAll(filepath.Join(root, "_Clean Crate"), 0o755)
@@ -313,5 +321,71 @@ func TestWeeklyScan(t *testing.T) {
 	}
 	if scanDue() {
 		t.Fatal("scan still due after running")
+	}
+}
+
+func anlzWith(path string) []byte {
+	var b bytes.Buffer
+	b.WriteString("PMAI")
+	binary.Write(&b, binary.BigEndian, uint32(28))
+	binary.Write(&b, binary.BigEndian, uint32(0))
+	b.Write(make([]byte, 16))
+	u := utf16.Encode([]rune(path + "\x00"))
+	binary.Write(&b, binary.BigEndian, []byte("PPTH"))
+	binary.Write(&b, binary.BigEndian, uint32(16))
+	binary.Write(&b, binary.BigEndian, uint32(16+2*len(u)))
+	binary.Write(&b, binary.BigEndian, uint32(2*len(u)))
+	binary.Write(&b, binary.BigEndian, u)
+	return b.Bytes()
+}
+
+func TestRekordboxBridge(t *testing.T) {
+	root := t.TempDir()
+	assets, bad, anlz := filepath.Join(root, "A"), filepath.Join(root, "B"), filepath.Join(root, "anlz")
+	for _, d := range []string{filepath.Join(assets, "UKG"), filepath.Join(assets, "_Clean Crate"), filepath.Join(bad, "UKG BADQUALITY")} {
+		os.MkdirAll(d, 0o755)
+	}
+	have := filepath.Join(assets, "UKG", "Old - Imported.mp3")
+	newOne := filepath.Join(assets, "UKG", "New & Co - Fresh Tune.flac")
+	low := filepath.Join(bad, "UKG BADQUALITY", "Low - Filed.mp3")
+	mine := filepath.Join(bad, "UKG BADQUALITY", "Mine - Untouched.mp3")
+	for _, f := range []string{have, newOne, low, mine} {
+		os.WriteFile(f, []byte("x"), 0o644)
+	}
+	os.WriteFile(filepath.Join(assets, "_Clean Crate", "rekordbox-queue.jsonl"),
+		[]byte(`{"at":"`+time.Now().UTC().Format(time.RFC3339)+`","import":"BADQUALITY/UKG BADQUALITY/Low - Filed.mp3","low":true}`+"\n"), 0o644)
+	os.MkdirAll(filepath.Join(anlz, "P001", "0001"), 0o755)
+	os.WriteFile(filepath.Join(anlz, "P001", "0001", "ANLZ0000.DAT"), anlzWith(have), 0o644)
+	t.Setenv("CC_RB_ANLZ", anlz)
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	cfg = Config{Assets: assets, Bad: bad}
+	if n := rekordboxSync(nil, true); n != 2 {
+		t.Fatalf("waiting = %d, want 2", n)
+	}
+	x, _ := os.ReadFile(filepath.Join(assets, "_Clean Crate", "rekordbox.xml"))
+	xs := string(x)
+	t.Log(xs)
+	if strings.Contains(xs, "Imported") || strings.Contains(xs, "Untouched") || !strings.Contains(xs, "Clean Crate · UKG") ||
+		!strings.Contains(xs, "Clean Crate · Low quality") || !strings.Contains(xs, "New%20&amp;%20Co") {
+		t.Fatal("xml content wrong")
+	}
+	var v any
+	if err := xml.Unmarshal(x, &v); err != nil {
+		t.Fatal("xml does not parse: ", err)
+	}
+	if len(extraNotices) != 1 {
+		t.Fatal("no bell note")
+	}
+	// once Rekordbox has analyzed the new track it drops out
+	os.MkdirAll(filepath.Join(anlz, "P001", "0002"), 0o755)
+	os.WriteFile(filepath.Join(anlz, "P001", "0002", "ANLZ0000.DAT"), anlzWith(newOne), 0o644)
+	if n := rekordboxSync(nil, true); n != 1 {
+		t.Fatalf("after import waiting = %d, want 1", n)
+	}
+	// other DJ software: no Rekordbox list, no note
+	items := []map[string]any{{"id": "__prefs", "prefs": map[string]any{"dj": "traktor"}}}
+	if n := rekordboxSync(items, true); n != 0 || len(extraNotices) != 0 {
+		t.Fatal("ran for traktor")
 	}
 }

@@ -201,7 +201,7 @@
      a song on Apple Music lives there and is NOT in his SoundCloud likes. Settings ride along in the crate
      as a hidden record (kind 'prefs') so the phone, the laptop and the hourly job all see them. */
   var PREFS_ID = '__prefs';
-  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null };
+  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null, dj: 'rekordbox', lowQuality: 'separate' };
   function prefsItem() { for (var k = 0; k < state.items.length; k++) if (state.items[k].id === PREFS_ID) return state.items[k]; return null; }
   function prefs() {
     var p = (prefsItem() || {}).prefs || {}, d = JSON.parse(JSON.stringify(DEFAULT_PREFS));
@@ -309,6 +309,28 @@
     var note = $('lib-note');
     note.hidden = !pending.length;
     note.textContent = 'Library cleanup ready: ' + pending.length + ' song' + (pending.length === 1 ? '' : 's') + ' to keep in one place. Review →';
+  }
+  var DJ_HINTS = {
+    rekordbox: 'New tracks wait in a "Clean Crate" list under rekordbox xml, and drop off it once Rekordbox has them. When the bell says tracks are ready: right-click Clean Crate → Import Playlist, and Rekordbox analyzes them. One-time setup: Preferences → Advanced → Database → rekordbox xml → Imported Library → pick rekordbox.xml in your DJ folder\'s _Clean Crate folder; then Preferences → View → Layout → tick rekordbox xml.',
+    serato: 'Serato support is on the way. For now, drag the new tracks from your DJ folder into Serato.',
+    traktor: 'Traktor can do this on its own: Preferences → File Management → add your DJ folder under Music Folders, tick "Import Music-Folders at Startup", and turn on "Analyze new imported tracks".',
+    engine: 'Engine DJ support is on the way. For now, add your DJ folder in Engine DJ with auto-analysis on.',
+    virtualdj: 'VirtualDJ support is on the way. For now, browse to your DJ folder in VirtualDJ and analyze new files.',
+    djay: 'djay can do this on its own: Settings → Library → Import → add the folders where new tracks land.',
+    none: 'New tracks are filed into your DJ folder by genre.'
+  };
+  function renderDJ() {
+    if (!$('dj-card')) return;
+    var P = prefs();
+    $('dj-app').value = P.dj;
+    $('dj-hint').textContent = DJ_HINTS[P.dj] || '';
+    Array.prototype.forEach.call(document.querySelectorAll('input[name=dj-low]'), function (r) { r.checked = r.value === P.lowQuality; });
+  }
+  if ($('dj-card')) {
+    $('dj-app').addEventListener('change', function () { setPrefs({ dj: this.value }); $('dj-saved').textContent = 'Saved.'; renderDJ(); });
+    Array.prototype.forEach.call(document.querySelectorAll('input[name=dj-low]'), function (r) {
+      r.addEventListener('change', function () { if (this.checked) { setPrefs({ lowQuality: this.value }); $('dj-saved').textContent = 'Saved. Applies to the next download.'; renderDJ(); } });
+    });
   }
   function libSave(patch) { setPrefs(patch); $('lib-saved').textContent = 'Saved. Applies within the hour.'; renderLibraries(); }
   if ($('lib-card')) {
@@ -1180,7 +1202,7 @@
   function costOf(items) { var c = 0; items.forEach(function (i) { var o = buyOption(i); if (o) c += o.priceValue != null ? o.priceValue : 1; }); return c; }
 
   function renderCrate() {
-    renderLibraries(); renderBell();
+    renderLibraries(); renderDJ(); renderBell();
     if (!state.tab) state.tab = 'get';
     if (!$('carts').hidden) { renderCarts(); renderBadge(); return; }
     var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library');
