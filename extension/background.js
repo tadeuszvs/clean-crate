@@ -33,7 +33,7 @@ function openTab(url) {
 
 // Apple Music album links with ?i=<track> open the album; the song's own page has the song menu.
 function pageFor(t) {
-  const m = t.type === 'apple_add' && /music\.apple\.com\/([a-z]{2})\/.*[?&]i=(\d+)/.exec(t.url);
+  const m = (t.type === 'apple_add' || t.on === 'apple') && /music\.apple\.com\/([a-z]{2})\/.*[?&]i=(\d+)/.exec(t.url);
   return m ? 'https://music.apple.com/' + m[1] + '/song/' + m[2] : t.url;
 }
 
