@@ -124,6 +124,7 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true
 	}
+	noteResult(res.Type, res.ID, res.On, res.Playlist, res.Track, res.Reason, todoURL(res.Type, res.ID, res.On), res.OK)
 	if res.Type == "playlist_add" { // recorded in playlists.json, not in the crate
 		if res.OK && res.On != "" && res.Playlist != "" {
 			recordPlaylistAdd(res.On, res.Playlist, res.Track, res.Created)
@@ -278,4 +279,17 @@ func addExtensionNote(line string) {
 	}
 	s = strings.TrimRight(s, "\n") + "\n\n## Browser\n- " + line + "\n"
 	os.WriteFile(p, []byte(s), 0o644)
+}
+
+// todoURL: the page the extension was sent to for this action (for the bell note).
+func todoURL(typ, id, on string) string {
+	mu.Lock()
+	items := currentItems
+	mu.Unlock()
+	for _, t := range buildTodo(items) {
+		if t.Type == typ && t.ID == id && (on == "" || t.On == on) {
+			return t.URL
+		}
+	}
+	return ""
 }

@@ -389,3 +389,85 @@ func TestRekordboxBridge(t *testing.T) {
 		t.Fatal("ran for traktor")
 	}
 }
+
+func TestGiveUp(t *testing.T) {
+	dataDir = t.TempDir()
+	cfg = Config{}
+	for k := 0; k < giveUpAfter-1; k++ {
+		noteResult("playlist_add", "x1", "sc", "Clean Crate · UKG", "A - B", "no playlist box", "https://soundcloud.com/a/b", false)
+	}
+	if givenUp("playlist_add", "x1", "sc") || len(giveUpNotices()) != 0 {
+		t.Fatal("gave up too early")
+	}
+	noteResult("playlist_add", "x1", "sc", "Clean Crate · UKG", "A - B", "no playlist box", "", false)
+	if !givenUp("playlist_add", "x1", "sc") {
+		t.Fatal("did not give up")
+	}
+	n := giveUpNotices()
+	if len(n) != 1 || n[0]["url"] != "https://soundcloud.com/a/b" {
+		t.Fatalf("notice: %v", n)
+	}
+	noteResult("playlist_add", "x1", "sc", "", "", "", "", true)
+	if givenUp("playlist_add", "x1", "sc") {
+		t.Fatal("success did not clear")
+	}
+	noteResult("playlist_add", "x2", "apple", "P", "C - D", "not_ready", "", false)
+	if len(loadFails()) != 0 {
+		t.Fatal("not_ready counted as failure")
+	}
+}
+
+func TestScanNoDuplicateUpgrades(t *testing.T) {
+	root := t.TempDir()
+	assets, bad := filepath.Join(root, "A"), filepath.Join(root, "B")
+	for _, d := range []string{filepath.Join(assets, "UKG"), filepath.Join(assets, "_Clean Crate"), filepath.Join(bad, "UKG BADQUALITY")} {
+		os.MkdirAll(d, 0o755)
+	}
+	noise := []string{"-f", "lavfi", "-i", "anoisesrc=d=40:c=white:r=44100:a=0.3", "-ac", "2", "-b:a", "128k", "-af", "lowpass=f=15000"}
+	gen(t, filepath.Join(assets, "UKG", "Crvvcks - On My Mind.mp3"), noise...)
+	gen(t, filepath.Join(bad, "UKG BADQUALITY", "Crvvcks - On My Mind.mp3"), noise...)
+	gen(t, filepath.Join(bad, "UKG BADQUALITY", "Newby - Fresh One.mp3"), noise...)
+	crate := map[string]any{"items": []any{
+		map[string]any{"id": "am1", "q": "Crvvcks - On My Mind", "status": "got", "libraryFile": "UKG/elsewhere.mp3"},
+		map[string]any{"id": "upold1", "q": "Crvvcks - On My Mind", "status": "get", "from": "upgrade", "libraryFile": "BADQUALITY/UKG BADQUALITY/Crvvcks - On My Mind.mp3"},
+	}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PUT" {
+			json.NewDecoder(r.Body).Decode(&crate)
+			return
+		}
+		json.NewEncoder(w).Encode(crate)
+	}))
+	defer srv.Close()
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	cfg = Config{SyncURL: srv.URL, Assets: assets, Bad: bad}
+	if err := weeklyScan(); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]map[string]any{}
+	for _, x := range crate["items"].([]any) {
+		m := x.(map[string]any)
+		if d, _ := m["deleted"].(bool); !d {
+			live[str(m["q"])+"|"+str(m["id"])] = m
+		}
+	}
+	n := 0
+	for k := range live {
+		if strings.HasPrefix(k, "Crvvcks - On My Mind|") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("On My Mind records: %d (%v)", n, live)
+	}
+	fresh := 0
+	for k := range live {
+		if strings.HasPrefix(k, "Newby - Fresh One|") {
+			fresh++
+		}
+	}
+	if fresh != 1 {
+		t.Fatalf("new song upgrades: %d", fresh)
+	}
+}

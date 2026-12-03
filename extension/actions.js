@@ -16,7 +16,10 @@ async function ccAppleAdd(t) {
   if (!moreBtn()) return { ok: false, reason: signIn() ? 'signed_out' : 'page did not load (' + document.visibilityState + ', ' + location.pathname.slice(0, 40) + ', header ' + !!document.querySelector('.song-header-page') + ', triggers ' + document.querySelectorAll('button.contextual-menu__trigger').length + ', text ' + document.body.innerText.length + ')' };
   const parts = t.track.split(' - ');
   const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
-  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w));
+  // core title only: drop (…) / […] parts and "prod. / feat. / ft." tails, which store pages write differently
+  const core = title.replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\b(prod|produced|feat|ft|with)\b.*$/i, ' ');
+  const ver = (norm(title).match(/\b(vip|remix|edit|dub|bootleg|flip|extended|rework|refix|remaster(ed)?|acapella|instrumental)\b/g) || []).filter((w) => !norm(core).split(' ').includes(w));
+  const tw = norm(core || title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix', 'prod'].includes(w)).slice(0, 3).concat(ver);
   const aw = norm((parts[0] || '').split(/,|&| x | feat\.? | ft\.? /i)[0]).split(' ').filter((w) => w.length > 1);
   const page = norm(document.title + ' ' + (document.querySelector('h1') || {}).textContent);
   if ((tw.length && !has(page, tw)) || (aw.length && !has(page, aw))) return { ok: false, reason: 'wrong_match' };
@@ -113,7 +116,9 @@ async function ccApplePlaylist(t) {
   if (!moreBtn()) return { ok: false, reason: [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || '')) ? 'signed_out' : 'page did not load (' + innerWidth + 'x' + innerHeight + ', triggers ' + document.querySelectorAll('button.contextual-menu__trigger').length + ')' };
   const parts = t.track.split(' - ');
   const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
-  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w));
+  const core = title.replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\b(prod|produced|feat|ft|with)\b.*$/i, ' ');
+  const ver = (norm(title).match(/\b(vip|remix|edit|dub|bootleg|flip|extended|rework|refix|remaster(ed)?|acapella|instrumental)\b/g) || []).filter((w) => !norm(core).split(' ').includes(w));
+  const tw = norm(core || title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix', 'prod'].includes(w)).slice(0, 3).concat(ver);
   const page = norm(document.title);
   if (tw.length && !tw.every((w) => (' ' + page + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
   moreBtn().click();
@@ -162,7 +167,8 @@ async function ccScPlaylist(t) {
   const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
   // core title only: drop (…) / […] parts and "prod. / feat. / ft." tails, which SoundCloud pages write differently
   const core = title.replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\b(prod|produced|feat|ft|with)\b.*$/i, ' ');
-  const tw = norm(core || title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix', 'prod'].includes(w)).slice(0, 3);
+  const ver = (norm(title).match(/\b(vip|remix|edit|dub|bootleg|flip|extended|rework|refix|remaster(ed)?|acapella|instrumental)\b/g) || []).filter((w) => !norm(core).split(' ').includes(w));
+  const tw = norm(core || title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix', 'prod'].includes(w)).slice(0, 3).concat(ver);
   const heading = norm(document.title);
   if (tw.length && !tw.every((w) => (' ' + heading + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
   addBtn().click();

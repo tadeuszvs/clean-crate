@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.17"
+const version = "companion-1.18"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -775,6 +775,9 @@ func noticesPatch(items []map[string]any) map[string]any {
 		}
 	}
 	for _, n := range extraNotices {
+		list = append(list, n)
+	}
+	for _, n := range giveUpNotices() {
 		list = append(list, n)
 	}
 	var cur any

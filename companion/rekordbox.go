@@ -135,7 +135,7 @@ func rbKnown() (map[string]bool, bool) {
 				n := normPath(tp)
 				known[n] = true
 				known["~"+tailKey(n)] = true
-			known["#"+n[strings.LastIndex(n, "/")+1:]] = true // Rekordbox 7 often keeps only "?/<file name>"
+				known["#"+n[strings.LastIndex(n, "/")+1:]] = true // Rekordbox 7 often keeps only "?/<file name>"
 				if len(rbSample) < 12 && (len(rbSample) < 4 || strings.Contains(n, "/ukg/")) {
 					rbSample = append(rbSample, tp)
 				}
@@ -304,7 +304,7 @@ func rekordboxSync(items []map[string]any, force bool) int {
 	for k, t := range tracks {
 		// only the file's own tags (or nothing): importing can never overwrite your metadata with guesses
 		attrs := ""
-		if p, err := probe(t.Full); err == nil {
+		if p, err := probeCached(t.Full, t.Mod); err == nil {
 			if p.Title != "" {
 				attrs += " Name=\"" + xmlAttr(p.Title) + "\""
 			}
@@ -345,4 +345,22 @@ func rekordboxSync(items []map[string]any, force bool) int {
 			len(tracks), map[bool]string{true: "", false: "s"}[len(tracks) == 1])})
 	}
 	return len(tracks)
+}
+
+var probeCache = map[string]Probe{}
+
+// probeCached: tags only change when the file does, so read them once per file version.
+func probeCached(path string, mod time.Time) (Probe, error) {
+	k := path + "|" + itoa64(mod.Unix())
+	if p, ok := probeCache[k]; ok {
+		return p, nil
+	}
+	p, err := probe(path)
+	if err == nil {
+		if len(probeCache) > 5000 {
+			probeCache = map[string]Probe{}
+		}
+		probeCache[k] = p
+	}
+	return p, err
 }

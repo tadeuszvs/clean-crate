@@ -187,8 +187,26 @@ func weeklyScan() error {
 	// in the main library → upgrades to buy
 	var newItems []map[string]any
 	now := float64(time.Now().UnixMilli())
+	added := []libFile{}
 	for k, f := range files {
 		if (f.Grade != "low" && !f.Bad) || known[f.Rel] {
+			continue
+		}
+		// one upgrade per song: skip songs already in the crate (any state) or already added this run
+		inCrate := false
+		for _, i := range items {
+			if b, _ := i["deleted"].(bool); !b && matchScore(i, Probe{Title: f.Title, Artist: f.Artist}, f.Full) > 0 {
+				inCrate = true
+				break
+			}
+		}
+		for _, a := range added {
+			if sameSong(f, a) {
+				inCrate = true
+				break
+			}
+		}
+		if inCrate {
 			continue
 		}
 		hasGood := false
@@ -203,10 +221,52 @@ func weeklyScan() error {
 		}
 		h := sha1.Sum([]byte(f.Rel))
 		q := strings.TrimSpace(strings.Trim(f.Artist+" - "+f.Title, " -"))
+		added = append(added, f)
 		newItems = append(newItems, map[string]any{"id": "up" + hex.EncodeToString(h[:6]), "q": q, "artist": f.Artist, "title": f.Title,
 			"status": "get", "found": "queued", "from": "upgrade", "file": f.Rel, "libraryFile": f.Rel, "libraryGrade": "low",
 			"genre": genreHint(f.Rel), "added": now, "updatedAt": now})
 		_ = k
+	}
+	// 3b. tidy duplicates an earlier scan added: an upgrade record ("up…") for a song that already has
+	// another record in the crate is removed (its low-quality file is noted on the record that stays)
+	byQ := map[string][]map[string]any{}
+	for _, i := range items {
+		if b, _ := i["deleted"].(bool); b || str(i["kind"]) != "" {
+			continue
+		}
+		if q := normText(str(i["q"])); q != "" {
+			byQ[q] = append(byQ[q], i)
+		}
+	}
+	for _, group := range byQ {
+		if len(group) < 2 {
+			continue
+		}
+		keep := group[0]
+		for _, i := range group {
+			if !strings.HasPrefix(str(i["id"]), "up") {
+				keep = i
+				break
+			}
+		}
+		lowFile := ""
+		for _, i := range group {
+			if str(i["id"]) == str(keep["id"]) || !strings.HasPrefix(str(i["id"]), "up") {
+				continue
+			}
+			if lowFile == "" {
+				lowFile = str(i["libraryFile"])
+			}
+			fns[str(i["id"])] = func(m map[string]any) { m["deleted"] = true; m["mergedInto"] = str(keep["id"]) }
+		}
+		if lowFile != "" && str(keep["libraryFile"]) == "" && fns[str(keep["id"])] == nil {
+			fns[str(keep["id"])] = func(m map[string]any) {
+				m["libraryFile"], m["libraryGrade"] = lowFile, "low"
+				if str(m["status"]) != "got" {
+					m["from"], m["file"] = "upgrade", lowFile
+				}
+			}
+		}
 	}
 	// 4. BADQUALITY duplicates of a good/fine song in the main library
 	day := time.Now().Format("2006-01-02")

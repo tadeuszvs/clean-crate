@@ -235,7 +235,16 @@ func recordPlaylistAdd(on, list, track string, created bool) {
 var lastTodo string
 
 func writeTodo(items []map[string]any) int {
-	t := buildTodo(items)
+	all := buildTodo(items)
+	t := all[:0:0]
+	failMu.Lock()
+	fails := loadFails()
+	failMu.Unlock()
+	for _, x := range all {
+		if r := fails[failKey(x.Type, x.ID, x.On)]; r == nil || r.N < giveUpAfter {
+			t = append(t, x)
+		}
+	}
 	if extensionActive() {
 		failed := map[string]bool{} // the extension already tried and failed: leave it to the engine
 		for _, i := range items {
