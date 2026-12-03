@@ -272,6 +272,7 @@ func TestWeeklyScan(t *testing.T) {
 	gen(t, filepath.Join(assets, "UKG", "Goodman - Good Tune.flac"), noise...)
 	gen(t, filepath.Join(assets, "UKG", "Crater - Wanted One.flac"), noise...)
 	gen(t, filepath.Join(bad, "UKG BADQUALITY", "Goodman - Good Tune.mp3"), append(noise, "-b:a", "128k", "-af", "lowpass=f=15000")...)
+	gen(t, filepath.Join(bad, "UKG BADQUALITY", "Okayman - Only Here.flac"), noise...)
 	crate := map[string]any{"items": []any{map[string]any{"id": "w", "q": "Crater - Wanted One", "status": "get"}}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "PUT" {
@@ -300,7 +301,11 @@ func TestWeeklyScan(t *testing.T) {
 	if w["status"] != "got" || w["libraryFile"] != "UKG/Crater - Wanted One.flac" {
 		t.Fatalf("crate track not matched: %v", w)
 	}
-	if len(ups) != 1 || ups[0]["q"] != "Lowman - Low Tune" || ups[0]["libraryGrade"] != "low" {
+	qs := map[string]bool{}
+	for _, u := range ups {
+		qs[str(u["q"])] = true
+	}
+	if len(ups) != 2 || !qs["Lowman - Low Tune"] || !qs["Okayman - Only Here"] {
 		t.Fatalf("upgrades: %v", ups)
 	}
 	if _, err := os.Stat(filepath.Join(bad, "UKG BADQUALITY", "Goodman - Good Tune.mp3")); err == nil {

@@ -172,16 +172,17 @@ func weeklyScan() error {
 			}
 		}
 	}
-	// 3. low files not in the crate, with no good copy anywhere → upgrades to buy
+	// 3. low files, and everything in BADQUALITY, not in the crate and with no good copy
+	// in the main library → upgrades to buy
 	var newItems []map[string]any
 	now := float64(time.Now().UnixMilli())
 	for k, f := range files {
-		if f.Grade != "low" || known[f.Rel] {
+		if (f.Grade != "low" && !f.Bad) || known[f.Rel] {
 			continue
 		}
 		hasGood := false
 		for j := range files {
-			if good[j] && sameSong(f, files[j]) {
+			if j != k && good[j] && !files[j].Bad && sameSong(f, files[j]) {
 				hasGood = true
 				break
 			}
