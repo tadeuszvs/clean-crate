@@ -104,7 +104,7 @@ async function suggest(url, ctx, cors) {
 
 /* ---------------- crate sync ---------------- */
 
-const MAX_CRATE_BYTES = 1024 * 1024;
+const MAX_CRATE_BYTES = 8 * 1024 * 1024;
 
 async function sync(request, url, env, cors) {
   if (!env.CRATE) return json({ error: 'Sync storage is not set up' }, 503, cors);
