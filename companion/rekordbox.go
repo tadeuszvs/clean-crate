@@ -255,6 +255,34 @@ func rekordboxSync(items []map[string]any, force bool) int {
 		}
 	}
 	sort.Slice(tracks, func(a, b int) bool { return tracks[a].Mod.After(tracks[b].Mod) })
+	// the bridge owns Rekordbox imports now: mark the old click-through queue as handled
+	if ok && !cfg.DryRun {
+		dp := filepath.Join(cc, "rekordbox-done.txt")
+		done := map[string]bool{}
+		if b, err := os.ReadFile(dp); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				done[strings.TrimSpace(l)] = true
+			}
+		}
+		var add []string
+		for rel := range recentFiled {
+			if !done[rel] {
+				add = append(add, rel)
+			}
+		}
+		if b, err := os.ReadFile(filepath.Join(cc, "rekordbox-queue.jsonl")); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				var q map[string]any
+				if json.Unmarshal([]byte(l), &q) == nil && str(q["import"]) != "" && !done[str(q["import"])] && !recentFiled[str(q["import"])] {
+					add = append(add, str(q["import"]))
+					done[str(q["import"])] = true
+				}
+			}
+		}
+		if len(add) > 0 {
+			appendText(dp, strings.Join(add, "\n")+"\n")
+		}
+	}
 
 	lists := map[string][]int{}
 	var order []string
