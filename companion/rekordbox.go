@@ -30,18 +30,36 @@ import (
 
 var (
 	extraNotices []map[string]any // companion-made bell notes (merged into __notices)
+	rbSample     []string
+	rbRoots      []string
 	lastRB       time.Time
 )
 
-func rbAnlzRoot() string {
+// rbAnlzRoots: every Rekordbox analysis folder on this computer (Rekordbox 6 and 7 can differ).
+func rbAnlzRoots() []string {
 	if d := os.Getenv("CC_RB_ANLZ"); d != "" {
-		return d
+		return []string{d}
 	}
-	if runtime.GOOS == "windows" {
-		return filepath.Join(os.Getenv("APPDATA"), "Pioneer", "rekordbox", "share", "PIONEER", "USBANLZ")
+	base := filepath.Join(os.Getenv("APPDATA"), "Pioneer")
+	if runtime.GOOS != "windows" {
+		h, _ := os.UserHomeDir()
+		base = filepath.Join(h, "Library", "Pioneer")
 	}
-	h, _ := os.UserHomeDir()
-	return filepath.Join(h, "Library", "Pioneer", "rekordbox", "share", "PIONEER", "USBANLZ")
+	var out []string
+	ents, _ := os.ReadDir(base)
+	for _, e := range ents {
+		if !e.IsDir() || !strings.HasPrefix(strings.ToLower(e.Name()), "rekordbox") {
+			continue
+		}
+		for _, sub := range []string{filepath.Join("share", "PIONEER", "USBANLZ"), filepath.Join("share", "PIONEER")} {
+			d := filepath.Join(base, e.Name(), sub)
+			if fi, err := os.Stat(d); err == nil && fi.IsDir() {
+				out = append(out, d)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // anlzPath pulls the track path out of an ANLZ .DAT file (PPTH tag, UTF-16 big-endian).
@@ -67,49 +85,67 @@ func anlzPath(b []byte) string {
 	return string(utf16.Decode(u))
 }
 
-func normPath(p string) string {
-	p = strings.ReplaceAll(p, "\\", "/")
-	if runtime.GOOS == "windows" || (len(p) > 1 && p[1] == ':') {
-		p = strings.ToLower(p)
+// tailKey: "folder/file" — matches a track even when Rekordbox reaches the DJ folder by another route
+// (a synced-drive path, another drive letter, a different user folder).
+func tailKey(n string) string {
+	parts := strings.Split(n, "/")
+	if len(parts) >= 2 {
+		return parts[len(parts)-2] + "/" + parts[len(parts)-1]
 	}
+	return n
+}
+
+func normPath(p string) string {
+	p = strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
 	return strings.TrimRight(p, "/")
 }
 
 // rbKnown: normalized paths of every track Rekordbox has analyzed. ok=false when Rekordbox's
 // analysis folder can't be read (not installed, other OS, or an unexpected format).
 func rbKnown() (map[string]bool, bool) {
-	root := rbAnlzRoot()
+	roots := rbAnlzRoots()
+	rbRoots = roots
 	cachePath := filepath.Join(dataDir, "rb-anlz.json")
 	cache := map[string]string{} // "file|size|mtime" -> track path
 	loadJSON(cachePath, &cache)
 	next := map[string]string{}
 	known := map[string]bool{}
-	files := 0
-	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.EqualFold(d.Name(), "ANLZ0000.DAT") {
-			return nil
-		}
-		files++
-		fi, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		key := p + "|" + itoa64(fi.Size()) + "|" + itoa64(fi.ModTime().Unix())
-		tp, ok := cache[key]
-		if !ok {
-			if b, err := os.ReadFile(p); err == nil {
-				tp = anlzPath(b)
+	rbSample = nil
+	files, found := 0, 0
+	for _, root := range roots {
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.EqualFold(d.Name(), "ANLZ0000.DAT") {
+				return nil
 			}
-		}
-		next[key] = tp
-		if tp != "" {
-			known[normPath(tp)] = true
-		}
-		return nil
-	})
+			files++
+			fi, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			key := p + "|" + itoa64(fi.Size()) + "|" + itoa64(fi.ModTime().Unix())
+			tp, ok := cache[key]
+			if !ok {
+				if b, err := os.ReadFile(p); err == nil {
+					tp = anlzPath(b)
+				}
+			}
+			next[key] = tp
+			if tp != "" {
+				found++
+				n := normPath(tp)
+				known[n] = true
+				known["~"+tailKey(n)] = true
+			known["#"+n[strings.LastIndex(n, "/")+1:]] = true // Rekordbox 7 often keeps only "?/<file name>"
+				if len(rbSample) < 12 && (len(rbSample) < 4 || strings.Contains(n, "/ukg/")) {
+					rbSample = append(rbSample, tp)
+				}
+			}
+			return nil
+		})
+	}
 	saveJSON(cachePath, next)
 	// a library with tracks but no readable paths means the format changed: don't trust it
-	if files == 0 || len(known)*2 < files {
+	if files == 0 || found*2 < files {
 		return known, false
 	}
 	return known, true
@@ -180,7 +216,7 @@ func rekordboxSync(items []map[string]any, force bool) int {
 	}
 	var tracks []rbTrack
 	add := func(full, rel string, low bool) {
-		if ok && known[normPath(full)] {
+		if n := normPath(full); ok && (known[n] || known["~"+tailKey(n)] || known["#"+strings.ToLower(filepath.Base(full))]) {
 			return
 		}
 		if !ok && !recentFiled[rel] {
@@ -272,8 +308,8 @@ func rekordboxSync(items []map[string]any, force bool) int {
 			waiting = append(waiting, t.Rel)
 		}
 		saveJSON(filepath.Join(cc, "rekordbox-status.json"), map[string]any{
-			"at": time.Now().Format(time.RFC3339), "rekordboxReadable": ok, "rekordboxTracks": len(known),
-			"waiting": len(tracks), "files": waiting, "xml": xp})
+			"at": time.Now().Format(time.RFC3339), "rekordboxReadable": ok, "rekordboxTracks": len(known) / 3,
+			"waiting": len(tracks), "files": waiting, "xml": xp, "sample": rbSample, "roots": rbRoots})
 	}
 	if len(tracks) > 0 {
 		extraNotices = append(extraNotices, map[string]any{"text": fmt.Sprintf(
