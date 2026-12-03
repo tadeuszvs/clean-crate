@@ -1,0 +1,151 @@
+package main
+
+import (
+	"archive/zip"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func gen(t *testing.T, out string, args ...string) {
+	a := append([]string{"-v", "error", "-y"}, args...)
+	a = append(a, out)
+	if b, err := exec.Command("ffmpeg", a...).CombinedOutput(); err != nil {
+		t.Fatal(string(b))
+	}
+	old := time.Now().Add(-2 * time.Minute)
+	os.Chtimes(out, old, old)
+}
+
+func TestEndToEnd(t *testing.T) {
+	root := t.TempDir()
+	dl, assets, bad := filepath.Join(root, "Downloads"), filepath.Join(root, "Assets"), filepath.Join(root, "Bad")
+	for _, d := range []string{dl, filepath.Join(assets, "UKG"), filepath.Join(assets, "House"), filepath.Join(assets, "_Clean Crate"), filepath.Join(bad, "House BADQUALITY")} {
+		os.MkdirAll(d, 0o755)
+	}
+	noise := []string{"-f", "lavfi", "-i", "anoisesrc=d=100:c=white:r=44100:a=0.3", "-ac", "2"}
+	gen(t, filepath.Join(dl, "Artist A - Closer (Original Mix).wav"), noise...)                                     // purchase, upgrade
+	gen(t, filepath.Join(dl, "Random Song.mp3"), append(noise, "-b:a", "320k")...)                                  // not crate
+	gen(t, filepath.Join(dl, "Artist B - Night (VIP).wav"), noise...)                                               // wrong version
+	gen(t, filepath.Join(dl, "Other Guy - Closer.wav"), noise...)                                                   // wrong artist
+	gen(t, filepath.Join(dl, "Céline X - Low One.mp3"), append(noise, "-b:a", "128k", "-af", "lowpass=f=15000")...) // low
+	gen(t, filepath.Join(assets, "UKG", "Artist A - Closer.mp3"), append(noise, "-t", "5", "-b:a", "128k")...)
+	gen(t, filepath.Join(bad, "House BADQUALITY", "DJ Echo - Sunrise Groove.mp3"), append(noise, "-t", "5", "-b:a", "128k")...)
+	gen(t, filepath.Join(root, "Sunrise Groove.flac"), noise...)
+	// a Bandcamp-style zip with the House upgrade inside
+	zf, _ := os.Create(filepath.Join(dl, "DJ Echo - Sunrise.zip"))
+	zw := zip.NewWriter(zf)
+	w, _ := zw.Create("DJ Echo - Sunrise/01 DJ Echo - Sunrise Groove.flac")
+	src, _ := os.Open(filepath.Join(root, "Sunrise Groove.flac"))
+	io.Copy(w, src)
+	src.Close()
+	zw.Close()
+	zf.Close()
+	old := time.Now().Add(-2 * time.Minute)
+	os.Chtimes(filepath.Join(dl, "DJ Echo - Sunrise.zip"), old, old)
+
+	var mu sync.Mutex
+	crate := map[string]any{"items": []any{
+		map[string]any{"id": "a1", "q": "Artist A - Closer", "artist": "Artist A", "title": "Closer", "status": "get", "from": "upgrade", "libraryFile": "UKG/Artist A - Closer.mp3", "libraryGrade": "low", "genre": "uk garage", "cart": map[string]any{"store": "Beatport", "status": "paid"}},
+		map[string]any{"id": "b1", "q": "Artist B - Night", "status": "get"},
+		map[string]any{"id": "c1", "q": "Celine X - Low One", "status": "get", "genre": "bassline"},
+		map[string]any{"id": "d1", "q": "DJ Echo - Sunrise Groove", "status": "get", "libraryFile": "BADQUALITY/House BADQUALITY", "libraryGrade": "low"},
+		map[string]any{"id": "e1", "q": "Someone - Saved", "status": "get", "save": map[string]any{"apple": "123"}},
+	}, "other": "kept"}
+	puts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == "PUT" {
+			puts++
+			json.NewDecoder(r.Body).Decode(&crate)
+			return
+		}
+		json.NewEncoder(w).Encode(crate)
+	}))
+	defer srv.Close()
+
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	cfg = Config{SyncURL: srv.URL, Assets: assets, Bad: bad, Downloads: dl, Since: time.Now().Add(-time.Hour).UnixMilli()}
+	st = State{Seen: map[string]string{}}
+	if !tick(false) {
+		t.Fatal("tick did nothing")
+	}
+	for k, v := range st.Seen {
+		t.Log(filepath.Base(strings.Split(k, "|")[0]), "=>", v)
+	}
+	by := map[string]map[string]any{}
+	for _, x := range crate["items"].([]any) {
+		m := x.(map[string]any)
+		by[m["id"].(string)] = m
+	}
+	if crate["other"] != "kept" || puts != 1 {
+		t.Fatalf("crate doc fields lost or puts=%d", puts)
+	}
+	a := by["a1"]
+	if a["status"] != "got" || a["libraryFile"] != "UKG/Artist A - Closer.flac" || a["cart"].(map[string]any)["status"] != "done" {
+		t.Fatalf("a1 not filed: %v", a)
+	}
+	if _, err := os.Stat(filepath.Join(assets, "UKG", "Artist A - Closer.mp3")); err == nil {
+		t.Fatal("low copy not removed")
+	}
+	if by["b1"]["status"] != "get" {
+		t.Fatal("VIP version was filed")
+	}
+	if by["c1"]["status"] != "get" || by["c1"]["lastDownload"] == nil {
+		t.Fatalf("low download handled wrong: %v", by["c1"])
+	}
+	if _, err := os.Stat(filepath.Join(dl, "Clean Crate low quality", "Céline X - Low One.mp3")); err != nil {
+		t.Fatal("low file not moved aside")
+	}
+	d := by["d1"]
+	if d["libraryFile"] != "House/DJ Echo - Sunrise Groove.flac" {
+		t.Fatalf("d1: %v", d)
+	}
+	if _, err := os.Stat(filepath.Join(bad, "House BADQUALITY", "DJ Echo - Sunrise Groove.mp3")); err == nil {
+		t.Fatal("BADQUALITY copy not removed")
+	}
+	for _, f := range []string{"Random Song.mp3", "Artist B - Night (VIP).wav", "Other Guy - Closer.wav"} {
+		if _, err := os.Stat(filepath.Join(dl, f)); err != nil {
+			t.Fatal("touched a non-crate file: ", f)
+		}
+	}
+	q, _ := os.ReadFile(filepath.Join(assets, "_Clean Crate", "rekordbox-queue.jsonl"))
+	t.Log(string(q))
+	s, _ := os.ReadFile(filepath.Join(assets, "_Clean Crate", "companion-status.json"))
+	t.Log(string(s))
+	var sj map[string]any
+	json.Unmarshal(s, &sj)
+	if sj["savesPending"].(float64) != 1 || sj["rekordboxPending"].(float64) != 2 {
+		t.Fatalf("status counts wrong")
+	}
+	// second tick: nothing new
+	puts = 0
+	tick(false)
+	if puts != 0 {
+		t.Fatal("re-processed files")
+	}
+}
+
+func TestNoArtistPurchase(t *testing.T) {
+	items := []map[string]any{
+		{"id": "x", "q": "Some Artist - Dancing Light", "status": "get", "cart": map[string]any{"status": "paid"}},
+		{"id": "y", "q": "Other - Dancing Light", "status": "get"},
+	}
+	m := bestMatch(items, Probe{}, "/d/17283_Dancing_Light_(Original_Mix).wav")
+	if m == nil || m["id"] != "x" {
+		t.Fatalf("got %v", m)
+	}
+	if bestMatch(items[1:], Probe{}, "/d/17283_Dancing_Light_(Original_Mix).wav") != nil {
+		t.Fatal("matched an unbought track with no artist")
+	}
+}

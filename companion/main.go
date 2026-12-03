@@ -1,0 +1,646 @@
+// Clean Crate Companion: a free background helper for the computer that holds the music library.
+//
+// Every minute it looks in Downloads for new audio files (and zips) that are crate tracks —
+// Beatport/Bandcamp purchases and free downloads — checks their quality, converts WAV/AIFF to
+// FLAC, files them by genre into Rekordbox Assets, sends the low-quality copy they replace to
+// the Recycle Bin, marks the track as in the library in the crate, and queues it for Rekordbox.
+// Files that aren't crate tracks are never touched. It also writes _Clean Crate/companion-status.json
+// so the laptop jobs can tell quickly whether there's anything to do.
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const version = "companion-1.0"
+
+type Config struct {
+	SyncURL   string `json:"syncUrl"`
+	Assets    string `json:"assets"`
+	Bad       string `json:"bad"`
+	Downloads string `json:"downloads"`
+	Since     int64  `json:"since"` // only files downloaded after this (unix ms) are considered
+	DryRun    bool   `json:"dryRun,omitempty"`
+}
+
+type State struct {
+	Seen map[string]string `json:"seen"` // "path|size|mtime" -> outcome
+}
+
+var (
+	cfg      Config
+	st       State
+	dataDir  string
+	mu       sync.Mutex
+	status   = map[string]any{}
+	lastStat string
+	lastWrit time.Time
+	recent   []map[string]any
+)
+
+func main() {
+	dataDir = appDataDir()
+	os.MkdirAll(dataDir, 0o755)
+	if installIfNeeded() {
+		return
+	}
+	lf, _ := os.OpenFile(filepath.Join(dataDir, "companion.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if lf != nil {
+		if fi, _ := lf.Stat(); fi != nil && fi.Size() > 2<<20 {
+			lf.Truncate(0)
+		}
+		log.SetOutput(lf)
+	}
+	if err := loadJSON(filepath.Join(dataDir, "config.json"), &cfg); err != nil || cfg.SyncURL == "" {
+		log.Println("no config:", err)
+		notify("Clean Crate Companion isn't paired yet. Put pair.txt (your Clean Crate sync link) next to the app and run it again.")
+		return
+	}
+	loadJSON(filepath.Join(dataDir, "state.json"), &st)
+	if st.Seen == nil {
+		st.Seen = map[string]string{}
+	}
+	// single instance + tiny status page at http://127.0.0.1:47823
+	ln, err := net.Listen("tcp", "127.0.0.1:47823")
+	if err != nil {
+		log.Println("already running")
+		return
+	}
+	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/quit" { // used by a newer copy that is installing itself
+			w.Write([]byte("bye"))
+			go func() { time.Sleep(300 * time.Millisecond); os.Exit(0) }()
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("content-type", "application/json")
+		json.NewEncoder(w).Encode(status)
+	}))
+	log.Println("started", version)
+	once := len(os.Args) > 1 && os.Args[1] == "--once"
+	lastCrate := time.Time{}
+	for {
+		force := time.Since(lastCrate) > 10*time.Minute
+		if tick(force) || force {
+			lastCrate = time.Now()
+		}
+		if once {
+			return
+		}
+		time.Sleep(60 * time.Second)
+	}
+}
+
+/* ------------------------------------------------------------------ crate */
+
+func getCrate() (map[string]any, []map[string]any, error) {
+	c := &http.Client{Timeout: 40 * time.Second}
+	r, err := c.Get(cfg.SyncURL)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return nil, nil, fmt.Errorf("crate %d", r.StatusCode)
+	}
+	var doc map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
+		return nil, nil, err
+	}
+	raw, _ := doc["items"].([]any)
+	items := make([]map[string]any, 0, len(raw))
+	for _, x := range raw {
+		if m, ok := x.(map[string]any); ok {
+			items = append(items, m)
+		}
+	}
+	return doc, items, nil
+}
+
+// saveCrate: GET fresh, apply patches to those ids only, PUT the whole crate back.
+func saveCrate(patches map[string]map[string]any) error {
+	if len(patches) == 0 || cfg.DryRun {
+		return nil
+	}
+	doc, items, err := getCrate()
+	if err != nil {
+		return err
+	}
+	now := time.Now().UnixMilli()
+	for _, i := range items {
+		p, ok := patches[str(i["id"])]
+		if !ok {
+			continue
+		}
+		for k, v := range p {
+			if k == "cart.status" {
+				if c, ok := i["cart"].(map[string]any); ok {
+					c["status"] = v
+					c["doneAt"] = now
+				}
+				continue
+			}
+			i[k] = v
+		}
+		i["updatedAt"] = now
+	}
+	body, _ := json.Marshal(doc)
+	req, _ := http.NewRequest("PUT", cfg.SyncURL, bytes.NewReader(body))
+	req.Header.Set("content-type", "application/json")
+	r, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	r.Body.Close()
+	if r.StatusCode >= 300 {
+		return fmt.Errorf("crate save %d", r.StatusCode)
+	}
+	return nil
+}
+
+/* ------------------------------------------------------------------ the loop */
+
+type cand struct{ path, key, zip string }
+
+var skipDirs = regexp.MustCompile(`(?i)^(clean crate (filed|other|low quality)|_cc_unzip)$`)
+var partial = regexp.MustCompile(`(?i)\.(crdownload|part|tmp|download)$`)
+
+func newFiles() []cand {
+	var out []cand
+	ents, err := os.ReadDir(cfg.Downloads)
+	if err != nil {
+		log.Println("downloads:", err)
+		return nil
+	}
+	for _, e := range ents {
+		if e.IsDir() || partial.MatchString(e.Name()) {
+			continue
+		}
+		name := e.Name()
+		isZip := strings.EqualFold(filepath.Ext(name), ".zip")
+		if !audioExt.MatchString(name) && !isZip {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil || fi.ModTime().UnixMilli() < cfg.Since || time.Since(fi.ModTime()) < 30*time.Second {
+			continue // older than the companion, or still downloading
+		}
+		p := filepath.Join(cfg.Downloads, name)
+		key := fmt.Sprintf("%s|%d|%d", p, fi.Size(), fi.ModTime().Unix())
+		if _, done := st.Seen[key]; done {
+			continue
+		}
+		out = append(out, cand{path: p, key: key})
+	}
+	return out
+}
+
+func unzipAudio(zp string) ([]string, error) {
+	zr, err := zip.OpenReader(zp)
+	if err != nil {
+		return nil, err
+	}
+	defer zr.Close()
+	dir := filepath.Join(cfg.Downloads, "_cc_unzip", safeName(strings.TrimSuffix(filepath.Base(zp), filepath.Ext(zp))))
+	os.MkdirAll(dir, 0o755)
+	var out []string
+	for _, f := range zr.File {
+		base := filepath.Base(f.Name)
+		if f.FileInfo().IsDir() || strings.HasPrefix(base, "._") || !audioExt.MatchString(base) {
+			continue
+		}
+		dst := filepath.Join(dir, safeName(base))
+		rc, err := f.Open()
+		if err != nil {
+			continue
+		}
+		w, err := os.Create(dst)
+		if err == nil {
+			io.Copy(w, rc)
+			w.Close()
+			out = append(out, dst)
+		}
+		rc.Close()
+	}
+	return out, nil
+}
+
+// tick returns true when it fetched the crate.
+func tick(force bool) bool {
+	files := newFiles()
+	if len(files) == 0 && !force {
+		return false
+	}
+	_, items, err := getCrate()
+	if err != nil {
+		log.Println("crate:", err)
+		setStatus(nil, err.Error())
+		return false
+	}
+	patches := map[string]map[string]any{}
+	var queue []string
+	var logRows [][]string
+	for _, c := range files {
+		paths := []string{c.path}
+		if strings.EqualFold(filepath.Ext(c.path), ".zip") {
+			paths, _ = unzipAudio(c.path)
+		}
+		filedAny := false
+		for _, f := range paths {
+			res := handle(f, items, patches, &queue, &logRows)
+			if res == "filed" {
+				filedAny = true
+			}
+			if c.path == f {
+				st.Seen[c.key] = res
+			}
+		}
+		if c.path != "" && strings.EqualFold(filepath.Ext(c.path), ".zip") {
+			st.Seen[c.key] = map[bool]string{true: "zip filed", false: "zip: no crate tracks"}[filedAny]
+			if filedAny && !cfg.DryRun {
+				moveInto(c.path, filepath.Join(cfg.Downloads, "Clean Crate filed"))
+			}
+		}
+	}
+	if err := saveCrate(patches); err != nil {
+		log.Println("crate save:", err)
+	}
+	cc := filepath.Join(cfg.Assets, "_Clean Crate")
+	if len(queue) > 0 && !cfg.DryRun {
+		appendText(filepath.Join(cc, "rekordbox-queue.jsonl"), strings.Join(queue, "\n")+"\n")
+	}
+	if len(logRows) > 0 && !cfg.DryRun {
+		var b bytes.Buffer
+		w := csv.NewWriter(&b)
+		w.WriteAll(logRows)
+		appendText(filepath.Join(cc, "download-log.csv"), b.String())
+	}
+	saveJSON(filepath.Join(dataDir, "state.json"), st)
+	// re-read so counts reflect what was just filed
+	if len(patches) > 0 {
+		if _, fresh, err := getCrate(); err == nil {
+			items = fresh
+		}
+	}
+	setStatus(items, "")
+	return true
+}
+
+// handle one audio file; returns the outcome.
+func handle(f string, items []map[string]any, patches map[string]map[string]any, queue *[]string, logRows *[][]string) string {
+	p, err := probe(f)
+	if err != nil {
+		return "not audio"
+	}
+	item := bestMatch(items, p, f)
+	if item == nil {
+		return "not a crate track"
+	}
+	id := str(item["id"])
+	artist, title := itemArtist(item), itemTitle(item)
+	day := time.Now().Format("2006-01-02")
+	g, _, err := gradeFile(f)
+	if err != nil {
+		return "unreadable"
+	}
+	row := func(file, result string) {
+		*logRows = append(*logRows, []string{day, artist, title, "id=" + id, file, g.Grade, result})
+	}
+	if g.Grade == "low" {
+		if !cfg.DryRun {
+			moveInto(f, filepath.Join(cfg.Downloads, "Clean Crate low quality"))
+		}
+		patches[id] = map[string]any{"lastDownload": map[string]any{"at": time.Now().UnixMilli(), "grade": "low", "codec": g.Codec, "kbps": g.Kbps}}
+		row(filepath.Base(f), "low quality download (companion) — kept the track to buy")
+		addRecent(artist+" - "+title, "low quality, not filed")
+		return "low"
+	}
+	// convert WAV/AIFF to FLAC (lossless, about half the size)
+	final := f
+	if regexp.MustCompile(`(?i)\.(wav|aiff?)$`).MatchString(f) {
+		out := filepath.Join(dataDir, "work", safeName(strings.TrimSuffix(filepath.Base(f), filepath.Ext(f)))+".flac")
+		os.MkdirAll(filepath.Dir(out), 0o755)
+		if _, err := run(ffmpegBin(), "-v", "error", "-y", "-i", f, "-map_metadata", "0", "-c:a", "flac", "-compression_level", "8", out); err == nil {
+			final = out
+		}
+	}
+	exists := func(rel string) bool {
+		fi, err := os.Stat(filepath.Join(cfg.Assets, filepath.FromSlash(rel)))
+		return err == nil && fi.IsDir()
+	}
+	folder := folderFor(item, final, exists)
+	name := safeName(strings.TrimSpace(map[bool]string{true: artist + " - ", false: ""}[artist != ""]+title)) + strings.ToLower(filepath.Ext(final))
+	rel := folder + "/" + name
+	dst := filepath.Join(cfg.Assets, filepath.FromSlash(rel))
+	if !cfg.DryRun {
+		os.MkdirAll(filepath.Dir(dst), 0o755)
+		if _, err := os.Stat(dst); err == nil {
+			rel = folder + "/" + strings.TrimSuffix(name, filepath.Ext(name)) + " (new)" + filepath.Ext(name)
+			dst = filepath.Join(cfg.Assets, filepath.FromSlash(rel))
+		}
+		if err := copyFile(final, dst); err != nil {
+			log.Println("copy:", err)
+			return "copy failed"
+		}
+		if final != f {
+			os.Remove(final)
+		}
+	}
+	// the low-quality copy it replaces goes to the Recycle Bin (only after the new copy is filed)
+	replaced := ""
+	if low := lowCopyRel(item); low != "" {
+		if lp, lrel := resolveLow(low, item); lp != "" && !samePath(lp, dst) {
+			replaced = lrel
+			if !cfg.DryRun {
+				if err := recycle(lp); err != nil {
+					log.Println("recycle:", err)
+					replaced = ""
+				} else {
+					appendText(filepath.Join(cfg.Assets, "_Clean Crate", "dupes-removed.csv"),
+						csvLine([]string{day, lrel, rel}))
+				}
+			}
+		}
+	}
+	if !cfg.DryRun {
+		moveInto(f, filepath.Join(cfg.Downloads, "Clean Crate filed"))
+	}
+	patch := map[string]any{"status": "got", "libraryFile": rel, "libraryGrade": g.Grade,
+		"companion": map[string]any{"at": time.Now().UnixMilli(), "result": "filed", "file": rel}}
+	if c, ok := item["cart"].(map[string]any); ok && str(c["status"]) != "" {
+		patch["cart.status"] = "done"
+	}
+	patches[id] = patch
+	q, _ := json.Marshal(map[string]any{"at": time.Now().UTC().Format(time.RFC3339), "import": rel,
+		"replaced": nilIfEmpty(replaced), "track": str(item["q"])})
+	*queue = append(*queue, string(q))
+	row(rel, "filed by companion"+map[bool]string{true: "; replaced " + replaced, false: ""}[replaced != ""])
+	addRecent(artist+" - "+title, "filed in "+folder+" ("+g.Label+")")
+	log.Println("filed", rel, g.Grade, "replaced:", replaced)
+	return "filed"
+}
+
+// resolveLow finds the actual low-quality file on disk. Paths starting "BADQUALITY/" live in the BADQUALITY folder.
+func resolveLow(low string, item map[string]any) (string, string) {
+	low = filepath.ToSlash(low)
+	root, rel := cfg.Assets, low
+	if strings.HasPrefix(low, "BADQUALITY/") {
+		root, rel = cfg.Bad, strings.TrimPrefix(low, "BADQUALITY/")
+	}
+	if root == "" {
+		return "", ""
+	}
+	full := filepath.Join(root, filepath.FromSlash(rel))
+	if audioExt.MatchString(rel) {
+		if fi, err := os.Stat(full); err == nil && !fi.IsDir() {
+			return full, low
+		}
+		return "", ""
+	}
+	// only the folder is known: the one file whose name has every title word
+	tw := words(itemTitle(item), stopTitle)
+	ents, err := os.ReadDir(full)
+	if err != nil || len(tw) == 0 {
+		return "", ""
+	}
+	var hit []string
+	for _, e := range ents {
+		if !e.IsDir() && audioExt.MatchString(e.Name()) && hasAll(normText(e.Name()), tw) {
+			hit = append(hit, e.Name())
+		}
+	}
+	if len(hit) != 1 {
+		return "", ""
+	}
+	return filepath.Join(full, hit[0]), strings.TrimSuffix(low, "/") + "/" + hit[0]
+}
+
+/* ------------------------------------------------------------------ status for the laptop jobs */
+
+func setStatus(items []map[string]any, errText string) {
+	mu.Lock()
+	defer mu.Unlock()
+	status["version"] = version
+	status["lastSeen"] = time.Now().Format(time.RFC3339)
+	status["error"] = errText
+	status["recent"] = recent
+	if items != nil {
+		var cartQueued, cartOpen, freeForLaptop, savesPending int
+		week := int64(7 * 24 * time.Hour / time.Millisecond)
+		now := time.Now().UnixMilli()
+		for _, i := range items {
+			del, _ := i["deleted"].(bool)
+			if c, ok := i["cart"].(map[string]any); ok && !del {
+				switch str(c["status"]) {
+				case "queued":
+					cartQueued++
+				case "added", "paid":
+					cartOpen++
+				}
+			}
+			if b, ok := i["best"].(map[string]any); ok && !del && str(i["status"]) != "got" {
+				cloud, _ := i["cloud"].(map[string]any)
+				if b["free"] == true && i["freeOk"] == true && i["needsYou"] == nil && str(i["note"]) == "" && str(cloud["result"]) != "filed" {
+					freeForLaptop++
+				}
+			}
+			if del && i["cleanedAt"] == nil {
+				continue
+			}
+			save, _ := i["save"].(map[string]any)
+			saved, _ := i["saved"].(map[string]any)
+			pend := false
+			if str(i["pushTo"]) != "" && i["pushedAt"] == nil {
+				recheck := strings.Contains(str(i["pushResult"]), "recheck") && now-int64(num(i["updatedAt"])) < week
+				pend = !recheck
+			}
+			if save != nil && str(save["apple"]) != "" && (saved == nil || saved["apple"] == nil) {
+				pend = true
+			}
+			if save != nil && str(save["sc"]) != "" && (saved == nil || saved["sc"] == nil) {
+				pend = true
+			}
+			if pend {
+				savesPending++
+			}
+		}
+		status["cartQueued"] = cartQueued
+		status["cartAddedOrPaid"] = cartOpen
+		status["freeForLaptop"] = freeForLaptop
+		status["savesPending"] = savesPending
+		status["rekordboxPending"] = rekordboxPending()
+	}
+	// write the file when something changed, or every 30 minutes as a heartbeat
+	cp := map[string]any{}
+	for k, v := range status {
+		if k != "lastSeen" {
+			cp[k] = v
+		}
+	}
+	sig, _ := json.Marshal(cp)
+	if string(sig) != lastStat || time.Since(lastWrit) > 30*time.Minute {
+		if !cfg.DryRun {
+			saveJSON(filepath.Join(cfg.Assets, "_Clean Crate", "companion-status.json"), status)
+		}
+		lastStat, lastWrit = string(sig), time.Now()
+	}
+}
+
+func rekordboxPending() int {
+	cc := filepath.Join(cfg.Assets, "_Clean Crate")
+	done := map[string]bool{}
+	if b, err := os.ReadFile(filepath.Join(cc, "rekordbox-done.txt")); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			done[strings.TrimSpace(l)] = true
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(cc, "rekordbox-queue.jsonl"))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, l := range strings.Split(string(b), "\n") {
+		var q map[string]any
+		if json.Unmarshal([]byte(l), &q) != nil {
+			continue
+		}
+		imp := str(q["import"])
+		if imp == "" || done[imp] {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(cfg.Assets, filepath.FromSlash(imp))); err == nil {
+			n++
+		}
+	}
+	return n
+}
+
+func addRecent(track, what string) {
+	mu.Lock()
+	defer mu.Unlock()
+	recent = append([]map[string]any{{"at": time.Now().Format(time.RFC3339), "track": track, "result": what}}, recent...)
+	if len(recent) > 15 {
+		recent = recent[:15]
+	}
+}
+
+/* ------------------------------------------------------------------ helpers */
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".cc-part"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
+func moveInto(f, dir string) {
+	os.MkdirAll(dir, 0o755)
+	dst := filepath.Join(dir, filepath.Base(f))
+	if _, err := os.Stat(dst); err == nil {
+		dst = filepath.Join(dir, fmt.Sprintf("%d %s", time.Now().Unix(), filepath.Base(f)))
+	}
+	if err := os.Rename(f, dst); err != nil {
+		if copyFile(f, dst) == nil {
+			os.Remove(f)
+		}
+	}
+}
+
+func appendText(path, text string) {
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		log.Println("append:", err)
+		return
+	}
+	defer f.Close()
+	f.WriteString(text)
+}
+
+func csvLine(cols []string) string {
+	var b bytes.Buffer
+	w := csv.NewWriter(&b)
+	w.Write(cols)
+	w.Flush()
+	return b.String()
+}
+
+func loadJSON(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), v)
+}
+func saveJSON(path string, v any) {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	tmp := path + ".tmp"
+	if os.WriteFile(tmp, b, 0o644) == nil {
+		os.Rename(tmp, path)
+	}
+}
+
+func samePath(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+func num(v any) float64 { f, _ := v.(float64); return f }
+
+var syncKeyRe = regexp.MustCompile(`(?:sync-|key=)([A-Za-z0-9_-]{24,64})`)
+
+// pairFrom reads the sync key out of pair.txt (a Clean Crate sync link).
+func pairFrom(dir string) (string, error) {
+	b, err := os.ReadFile(filepath.Join(dir, "pair.txt"))
+	if err != nil {
+		return "", err
+	}
+	m := syncKeyRe.FindSubmatch(b)
+	if m == nil {
+		return "", errors.New("pair.txt has no Clean Crate sync link")
+	}
+	return "https://clean-crate-lookup.tadeusz-c41.workers.dev/sync?key=" + string(m[1]), nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	k := make([]string, 0, len(m))
+	for x := range m {
+		k = append(k, x)
+	}
+	sort.Strings(k)
+	return k
+}
