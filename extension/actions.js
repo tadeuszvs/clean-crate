@@ -168,9 +168,9 @@ async function ccScPlaylist(t) {
   const findFilter = () => { for (const d of docs()) { const x = [...d.querySelectorAll('input')].find((i) => /filter playlists/i.test(i.placeholder || '')); if (x) return x; } return null; };
   for (let k = 0; k < 30 && !(filter = findFilter()); k++) { await sleep(500); if (k === 12) { const b2 = addBtn(); if (b2) b2.click(); } }
   if (!filter) return { ok: false, reason: 'no playlist box' };
-  const document = filter.ownerDocument;   // the box may be drawn in the top page or inside the track frame
-  const close = () => { const c = document.querySelector('.modal__closeButton, button[title="Close"]'); if (c) c.click(); };
-  const rowFor = () => [...document.querySelectorAll('a')].filter((a) => (a.textContent || '').trim() === t.playlist)
+  const doc = filter.ownerDocument;   // the box may be drawn in the top page or inside the track frame
+  const close = () => { const c = doc.querySelector('.modal__closeButton, button[title="Close"]') || document.querySelector('.modal__closeButton, button[title="Close"]'); if (c) c.click(); };
+  const rowFor = () => [...doc.querySelectorAll('a')].filter((a) => (a.textContent || '').trim() === t.playlist)
     .map((a) => { let p = a; for (let k = 0; k < 6 && p; k++) { p = p.parentElement; const b = p && [...p.querySelectorAll('button')].find((x) => /add to playlist|added/i.test(x.textContent || '')); if (b) return b; } return null; }).find(Boolean);
   for (let k = 0; k < 6 && !rowFor(); k++) await sleep(500);
   const b = rowFor();
@@ -180,11 +180,11 @@ async function ccScPlaylist(t) {
     close();
     return ok ? { ok: true } : { ok: false, reason: 'add did not stick' };
   }
-  const tab = [...document.querySelectorAll('a.tabs__tab, a, button')].find((a) => /^\s*create a playlist\s*$/i.test(a.textContent || ''));
+  const tab = [...doc.querySelectorAll('a.tabs__tab, a, button')].find((a) => /^\s*create a playlist\s*$/i.test(a.textContent || ''));
   if (!tab) { close(); return { ok: false, reason: 'no Create tab' }; }
   tab.click();
   await sleep(1000);
-  const save = document.querySelector('button.createPlaylist__saveButton');
+  const save = doc.querySelector('button.createPlaylist__saveButton');
   const panel = save && (save.closest('form') || save.parentElement.parentElement.parentElement);
   const input = panel && [...panel.querySelectorAll('input[type="text"]')].find((x) => x.getBoundingClientRect().width);
   if (!save || !input) { close(); return { ok: false, reason: 'no create form' }; }
