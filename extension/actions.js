@@ -39,20 +39,40 @@ async function ccAppleAdd(t) {
 async function ccSoundCloud(t, want) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const scope = () => document.querySelector('.listenEngagement__footer') || document.querySelector('.l-listen-hero ~ * .soundActions') || document.querySelector('.listenEngagement .soundActions');
-  for (let k = 0; k < 20 && !(scope() && scope().querySelector('button.sc-button-like')); k++) await sleep(500);
-  const signedOut = !!document.querySelector('.header__login, button.loginButton, .frontHero__loginButton') && !document.querySelector('.header__userNav, .header__userNavUsernameButton');
-  if (signedOut) return { ok: false, reason: 'signed_out' };
-  const btn = scope() && scope().querySelector('button.sc-button-like');
-  if (!btn) return { ok: false, reason: /not found|can.t find/i.test(document.body.innerText.slice(0, 2000)) ? 'not_found' : 'no like button' };
+  // SoundCloud's new track page draws the track inside a same-origin iframe (soundcloud.com/n/...) with
+  // buttons labelled "Like"/"Unlike". The player bar at the bottom has its own like button for whatever
+  // is playing: never use that one. Comment likes sit next to "Reply": never use those either.
+  const docs = () => [document, ...[...document.querySelectorAll('iframe')].map((f) => { try { return f.contentDocument; } catch (e) { return null; } }).filter(Boolean)];
+  const mainButton = () => {
+    for (const d of docs()) {
+      if (d !== document) {
+        const b = [...d.querySelectorAll('button[aria-label="Like"], button[aria-label="Unlike"]')].find((x) => {
+          if (!x.getBoundingClientRect().width) return false;
+          let p = x; for (let k = 0; k < 5 && p; k++) p = p.parentElement;
+          return !/\bReply\b/.test((p && p.innerText) || '');
+        });
+        if (b) return { b, liked: () => b.getAttribute('aria-label') === 'Unlike', text: d.body.innerText };
+      }
+    }
+    const scope = document.querySelector('.listenEngagement__footer') || document.querySelector('.listenEngagement .soundActions');
+    const b = scope && scope.querySelector('button.sc-button-like');
+    if (b) return { b, liked: () => b.classList.contains('sc-button-selected'), text: ((document.querySelector('.soundTitle__title') || {}).textContent || document.title) };
+    return null;
+  };
+  let m = null;
+  for (let k = 0; k < 24 && !(m = mainButton()); k++) await sleep(500);
+  if (!m) {
+    const txt = docs().map((d) => d.body ? d.body.innerText.slice(0, 3000) : '').join(' ');
+    if (/sign in|create account/i.test(txt) && !/your library|messages/i.test(txt)) return { ok: false, reason: 'signed_out' };
+    return { ok: false, reason: /not found|can.t find that track/i.test(txt) ? 'not_found' : 'no like button' };
+  }
   const parts = t.track.split(' - ');
   const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
   const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w));
-  const heading = norm((document.querySelector('.soundTitle__title') || {}).textContent || document.title);
+  const heading = norm(document.title + ' ' + m.text.slice(0, 400));
   if (tw.length && !tw.every((w) => (' ' + heading + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
-  const liked = () => btn.classList.contains('sc-button-selected');
-  if (liked() !== want) { btn.click(); await sleep(1800); }
-  return liked() === want ? { ok: true } : { ok: false, reason: 'click did not stick' };
+  if (m.liked() !== want) { m.b.click(); await sleep(2000); }
+  return m.liked() === want ? { ok: true } : { ok: false, reason: 'click did not stick' };
 }
 
 async function ccBeatportCart(t) {

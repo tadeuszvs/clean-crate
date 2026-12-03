@@ -43,9 +43,18 @@ async function doAction(t) {
   }
 }
 
+// Self-update: when newer files are dropped into this extension's folder, reload from disk.
+async function selfUpdate() {
+  try {
+    const m = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' }).then((r) => r.json());
+    if (m.version && m.version !== chrome.runtime.getManifest().version) { chrome.runtime.reload(); return true; }
+  } catch (e) {}
+  return false;
+}
+
 let running = false;
 async function run() {
-  if (running) return;
+  if (running || await selfUpdate()) return;
   running = true;
   const log = [];
   try {
