@@ -11,7 +11,7 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') run(); });
 chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m === 'run') { run().then(() => reply(true)); return true; } });
 
 const plan = {
-  apple_add: { wait: 3500, func: ccAppleAdd, args: (t) => [t] },
+  apple_add: { wait: 3500, func: ccAppleAdd, args: (t) => [t], window: true },
   sc_like: { wait: 3000, func: ccSoundCloud, args: (t) => [t, true] },
   sc_unlike: { wait: 3000, func: ccSoundCloud, args: (t) => [t, false] },
   cart_add: { wait: 3000, func: ccBeatportCart, args: (t) => [t] },
@@ -43,12 +43,31 @@ function doAction(t) {
   }, 60e3))]);
 }
 
+// Apple Music only draws its song buttons on screen, not in background tabs: open it in a small
+// window at the bottom-right corner that doesn't take focus, and close it right after.
+function openWindow(url) {
+  return new Promise((resolve, reject) => {
+    chrome.windows.getLastFocused((last) => {
+      const W = 420, H = 520;
+      const left = Math.max(0, (last && last.left || 0) + (last && last.width || 1280) - W - 8);
+      const top = Math.max(0, (last && last.top || 0) + (last && last.height || 800) - H - 8);
+      chrome.windows.create({ url, type: 'popup', focused: false, width: W, height: H, left, top }, (win) => {
+        if (chrome.runtime.lastError || !win || !win.tabs || !win.tabs[0]) return reject(new Error('could not open window'));
+        const tabId = win.tabs[0].id;
+        const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(l); resolve(tabId); }, 30000);
+        function l(id, info) { if (id === tabId && info.status === 'complete') { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(l); resolve(tabId); } }
+        chrome.tabs.onUpdated.addListener(l);
+      });
+    });
+  });
+}
+
 async function doActionInner(t, ref) {
   const p = plan[t.type];
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
   try {
-    tabId = await openTab(pageFor(t));
+    tabId = await (p.window ? openWindow(pageFor(t)) : openTab(pageFor(t)));
     ref.tabId = tabId;
     await new Promise((r) => setTimeout(r, p.wait));
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: p.func, args: p.args(t) });
