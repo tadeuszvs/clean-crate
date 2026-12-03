@@ -4,7 +4,8 @@ importScripts('actions.js');
 const API = 'http://127.0.0.1:47823';
 const PER_RUN = 8;
 
-chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 1 }); run(); });
+// A new version gets a clean slate: things that failed under the old version are retried right away.
+chrome.runtime.onInstalled.addListener(async () => { await chrome.storage.local.remove('tries'); chrome.alarms.create('tick', { periodInMinutes: 1 }); run(); });
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 1 }));
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') run(); });
 chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m === 'run') { run().then(() => reply(true)); return true; } });
