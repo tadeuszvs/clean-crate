@@ -27,12 +27,22 @@ function openTab(url) {
   });
 }
 
-async function doAction(t) {
+// Each action gets at most 60 seconds, whatever the website does.
+function doAction(t) {
+  const ref = { tabId: null };
+  return Promise.race([doActionInner(t, ref), new Promise((r) => setTimeout(() => {
+    if (ref.tabId !== null) chrome.tabs.remove(ref.tabId).catch(() => {});
+    r({ ok: false, reason: 'timed out' });
+  }, 60e3))]);
+}
+
+async function doActionInner(t, ref) {
   const p = plan[t.type];
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
   try {
     tabId = await openTab(t.url);
+    ref.tabId = tabId;
     await new Promise((r) => setTimeout(r, p.wait));
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: p.func, args: p.args(t) });
     return (res && res.result) || { ok: false, reason: 'no result' };
@@ -52,10 +62,12 @@ async function selfUpdate() {
   return false;
 }
 
-let running = false;
+// Never get stuck: a run that's been going for more than 4 minutes is treated as dead.
+let running = 0;
 async function run() {
-  if (running || await selfUpdate()) return;
-  running = true;
+  if (await selfUpdate()) return;
+  if (running && Date.now() - running < 4 * 60e3) return;
+  running = Date.now();
   const log = [];
   try {
     const r = await fetch(API + '/todo');
@@ -84,6 +96,6 @@ async function run() {
   } catch (e) {
     await chrome.storage.local.set({ last: { at: Date.now(), error: /fetch/i.test(String(e)) ? 'The Clean Crate Companion isn’t running on this computer.' : String(e) } });
   } finally {
-    running = false;
+    running = 0;
   }
 }
