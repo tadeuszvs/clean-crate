@@ -164,3 +164,39 @@ func TestNotices(t *testing.T) {
 		t.Fatal("unchanged notices re-saved")
 	}
 }
+
+func TestTodo(t *testing.T) {
+	root := t.TempDir()
+	cfg = Config{Assets: root}
+	os.MkdirAll(filepath.Join(root, "_Clean Crate"), 0o755)
+	os.WriteFile(filepath.Join(root, "_Clean Crate", "playlists.json"), []byte(`{"apple":{"UKG":["Done - Already"]}}`), 0o644)
+	items := []map[string]any{
+		{"id": "__prefs", "kind": "prefs", "deleted": true, "prefs": map[string]any{"playlists": true}},
+		{"id": "a", "q": "A - Add Me", "save": map[string]any{"apple": "https://music.apple.com/us/song/1"}, "genre": "uk garage"},
+		{"id": "b", "q": "B - Like Me", "save": map[string]any{"sc": "https://soundcloud.com/b/like"}},
+		{"id": "c", "q": "C - Unlike", "unlike": true, "unlikeUrl": "https://soundcloud.com/c/x", "saved": map[string]any{"apple": 1.0}, "genre": "house"},
+		{"id": "d", "q": "D - Not Yet", "unlike": true, "unlikeUrl": "https://soundcloud.com/d/x", "save": map[string]any{"apple": "u"}},
+		{"id": "e", "q": "Done - Already", "saved": map[string]any{"apple": 1.0}, "genre": "ukg"},
+		{"id": "f", "q": "F - Cart", "cart": map[string]any{"status": "queued", "store": "Beatport", "url": "https://bp/x"}},
+		{"id": "lm", "kind": "libmove", "deleted": true, "status": "approved", "q": "G - Move", "appleInLibrary": true, "scUrl": "https://soundcloud.com/g/x"},
+		{"id": "lp", "kind": "libmove", "deleted": true, "status": "preview", "q": "H - Wait"},
+	}
+	got := map[string]string{}
+	for _, x := range buildTodo(items) {
+		got[x.ID+":"+x.Type] = x.List
+	}
+	want := []string{"a:apple_add", "b:sc_like", "c:sc_unlike", "c:playlist_add", "d:apple_add", "f:cart_add", "lm:sc_unlike"}
+	for _, w := range want {
+		if _, ok := got[w]; !ok {
+			t.Fatalf("missing %s in %v", w, got)
+		}
+	}
+	for _, bad := range []string{"d:sc_unlike", "e:playlist_add", "lp:sc_unlike", "a:playlist_add"} {
+		if _, ok := got[bad]; ok {
+			t.Fatalf("unexpected %s", bad)
+		}
+	}
+	if got["c:playlist_add"] != "Clean Crate · House" {
+		t.Fatal(got["c:playlist_add"])
+	}
+}

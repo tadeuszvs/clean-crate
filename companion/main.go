@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.1"
+const version = "companion-1.2"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -516,6 +516,7 @@ func setStatus(items []map[string]any, errText string) {
 		status["freeForLaptop"] = freeForLaptop
 		status["savesPending"] = savesPending
 		status["rekordboxPending"] = rekordboxPending()
+		status["todo"] = writeTodo(items)
 	}
 	// write the file when something changed, or every 30 minutes as a heartbeat
 	cp := map[string]any{}

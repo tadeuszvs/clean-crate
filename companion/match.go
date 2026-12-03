@@ -226,3 +226,14 @@ func safeName(s string) string {
 	}
 	return strings.TrimRight(s, ". ")
 }
+
+var reCache = map[string]*regexp.Regexp{}
+
+func mustRe(s string) *regexp.Regexp {
+	if r, ok := reCache[s]; ok {
+		return r
+	}
+	r := regexp.MustCompile(s)
+	reCache[s] = r
+	return r
+}
