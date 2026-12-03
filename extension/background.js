@@ -2,7 +2,7 @@
 // actions are out of step, do them in background tabs of this (signed-in) browser, report results.
 importScripts('actions.js');
 const API = 'http://127.0.0.1:47823';
-const PER_RUN = 10;
+const PER_RUN = 40;   // catch-up speed: keeps going until the list is done
 
 // A new version gets a clean slate: things that failed under the old version are retried right away.
 chrome.runtime.onInstalled.addListener(async () => { await chrome.storage.local.remove('tries'); await chrome.storage.local.remove('waitPl'); chrome.alarms.create('tick', { periodInMinutes: 1 }); run(); });
@@ -11,12 +11,12 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') run(); });
 chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m === 'run') { run().then(() => reply(true)); return true; } });
 
 const plan = {
-  apple_add: { wait: 3500, func: ccAppleAdd, args: (t) => [t], window: true },
+  apple_add: { wait: 2500, func: ccAppleAdd, args: (t) => [t], window: true },
   sc_like: { wait: 3000, func: ccSoundCloud, args: (t) => [t, true] },
   sc_unlike: { wait: 3000, func: ccSoundCloud, args: (t) => [t, false] },
   cart_add: { wait: 3000, func: ccBeatportCart, args: (t) => [t] },
   cart_add_bandcamp: { wait: 3000, func: ccBandcampCart, args: (t) => [t] },
-  playlist_add_apple: { wait: 3500, func: ccApplePlaylist, args: (t) => [t], window: true },
+  playlist_add_apple: { wait: 2500, func: ccApplePlaylist, args: (t) => [t], window: true },
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
 };
 
@@ -97,7 +97,7 @@ function selfUpdate(data) {
 // Never get stuck: a run that's been going for more than 4 minutes is treated as dead.
 let running = 0;
 async function run() {
-  if (running && Date.now() - running < 4 * 60e3) return;
+  if (running && Date.now() - running < 15 * 60e3) return;
   running = Date.now();
   const log = [];
   try {
@@ -141,4 +141,7 @@ async function run() {
   } finally {
     running = 0;
   }
+  // More waiting? Start the next batch right away instead of waiting for the next minute.
+  const { last } = await chrome.storage.local.get('last');
+  if (last && last.left > 0 && last.done > 0) setTimeout(run, 1000);
 }
