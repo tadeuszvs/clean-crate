@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.8"
+const version = "companion-1.9"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -102,6 +102,9 @@ func main() {
 	for {
 		checkUpdate()
 		resolveAppleQueue(15)
+		if scanDue() {
+			startWeeklyScan()
+		}
 		force := time.Since(lastCrate) > 3*time.Minute
 		if tick(force) || force {
 			lastCrate = time.Now()
@@ -158,18 +161,25 @@ func saveCrateFn(fns map[string]func(map[string]any)) ([]map[string]any, error) 
 	if cfg.DryRun {
 		return items, nil
 	}
+	if err := putCrate(doc); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func putCrate(doc map[string]any) error {
 	body, _ := json.Marshal(doc)
 	req, _ := http.NewRequest("PUT", cfg.SyncURL, bytes.NewReader(body))
 	req.Header.Set("content-type", "application/json")
 	r, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	r.Body.Close()
 	if r.StatusCode >= 300 {
-		return nil, fmt.Errorf("crate save %d", r.StatusCode)
+		return fmt.Errorf("crate save %d", r.StatusCode)
 	}
-	return items, nil
+	return nil
 }
 
 func saveCrate(patches map[string]map[string]any) error {

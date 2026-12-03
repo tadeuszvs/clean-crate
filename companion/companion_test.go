@@ -260,3 +260,53 @@ func TestExtensionEndpoints(t *testing.T) {
 		t.Fatalf("todo not cleared: %v", buildTodo(currentItems))
 	}
 }
+
+func TestWeeklyScan(t *testing.T) {
+	root := t.TempDir()
+	assets, bad := filepath.Join(root, "A"), filepath.Join(root, "B")
+	for _, d := range []string{filepath.Join(assets, "UKG"), filepath.Join(assets, "_Clean Crate"), filepath.Join(bad, "UKG BADQUALITY")} {
+		os.MkdirAll(d, 0o755)
+	}
+	noise := []string{"-f", "lavfi", "-i", "anoisesrc=d=40:c=white:r=44100:a=0.3", "-ac", "2"}
+	gen(t, filepath.Join(assets, "UKG", "Lowman - Low Tune.mp3"), append(noise, "-b:a", "128k", "-af", "lowpass=f=15000")...)
+	gen(t, filepath.Join(assets, "UKG", "Goodman - Good Tune.flac"), noise...)
+	gen(t, filepath.Join(assets, "UKG", "Crater - Wanted One.flac"), noise...)
+	gen(t, filepath.Join(bad, "UKG BADQUALITY", "Goodman - Good Tune.mp3"), append(noise, "-b:a", "128k", "-af", "lowpass=f=15000")...)
+	crate := map[string]any{"items": []any{map[string]any{"id": "w", "q": "Crater - Wanted One", "status": "get"}}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PUT" {
+			json.NewDecoder(r.Body).Decode(&crate)
+			return
+		}
+		json.NewEncoder(w).Encode(crate)
+	}))
+	defer srv.Close()
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	cfg = Config{SyncURL: srv.URL, Assets: assets, Bad: bad}
+	if err := weeklyScan(); err != nil {
+		t.Fatal(err)
+	}
+	var w map[string]any
+	var ups []map[string]any
+	for _, x := range crate["items"].([]any) {
+		m := x.(map[string]any)
+		if m["id"] == "w" {
+			w = m
+		} else {
+			ups = append(ups, m)
+		}
+	}
+	if w["status"] != "got" || w["libraryFile"] != "UKG/Crater - Wanted One.flac" {
+		t.Fatalf("crate track not matched: %v", w)
+	}
+	if len(ups) != 1 || ups[0]["q"] != "Lowman - Low Tune" || ups[0]["libraryGrade"] != "low" {
+		t.Fatalf("upgrades: %v", ups)
+	}
+	if _, err := os.Stat(filepath.Join(bad, "UKG BADQUALITY", "Goodman - Good Tune.mp3")); err == nil {
+		t.Fatal("BADQUALITY duplicate not removed")
+	}
+	if scanDue() {
+		t.Fatal("scan still due after running")
+	}
+}
