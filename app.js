@@ -130,7 +130,7 @@
   }
   function saveLocal() {
     var cutoff = Date.now() - 30 * 864e5;
-    state.items = state.items.filter(function (i) { return !i.deleted || i.cleanedAt || (i.updatedAt || 0) > cutoff; });
+    state.items = state.items.filter(function (i) { return !i.deleted || i.cleanedAt || i.kind || (i.updatedAt || 0) > cutoff; });
     lsSet(LS, JSON.stringify({ items: state.items }));
   }
   function newId() {
@@ -196,8 +196,30 @@
     if (!mine.length || theirs.length < 3) return false;
     return mine.some(function (a) { return theirs.indexOf(a) >= 0 || a.indexOf(theirs) >= 0; });
   }
+  /* Where music lives (Dec 2, 2026). The user picks which linked platforms keep new music and whether
+     a song should exist only once. Tadeusz: Apple Music and SoundCloud both on, one copy only, Apple first —
+     a song on Apple Music lives there and is NOT in his SoundCloud likes. Settings ride along in the crate
+     as a hidden record (kind 'prefs') so the phone, the laptop and the hourly job all see them. */
+  var PREFS_ID = '__prefs';
+  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null };
+  function prefsItem() { for (var k = 0; k < state.items.length; k++) if (state.items[k].id === PREFS_ID) return state.items[k]; return null; }
+  function prefs() {
+    var p = (prefsItem() || {}).prefs || {}, d = JSON.parse(JSON.stringify(DEFAULT_PREFS));
+    Object.keys(p).forEach(function (k) { d[k] = k === 'keep' ? Object.assign(d.keep, p.keep) : p[k]; });
+    return d;
+  }
+  function setPrefs(patch) {
+    var it = prefsItem() || { id: PREFS_ID, kind: 'prefs', deleted: true, q: '(Clean Crate settings)', added: Date.now() };
+    it.prefs = Object.assign(prefs(), patch);
+    commit(it); markSave();
+  }
+  function scUrlOf(i) {
+    var u = null;
+    (i.sources || []).forEach(function (s) { if (!u && /soundcloud/i.test(s.store) && /^https:\/\/(www\.)?soundcloud\.com\/[^/]+\/[^/?#]+/.test(s.url || '')) u = s.url; });
+    return u || (/soundcloud\.com\//.test(i.soundcloud || '') ? i.soundcloud : null) || (/soundcloud\.com\//.test(i.url || '') ? i.url : null) || i.pushUrl || null;
+  }
   function saveTargets(i) {
-    var src = i.sources || [], apple = null, sc = null;
+    var src = i.sources || [], apple = null, sc = null, P = prefs();
     src.forEach(function (s) {
       if (!exactSong(s) || !s.url || !sameArtist(s, i)) return;
       if (!apple && /apple|itunes/i.test(s.store)) apple = s.url;
@@ -208,29 +230,103 @@
     if (sv.appleNote) apple = null;                         // a match he/we rejected stays rejected
     if (sv.scNote) sc = null;
     if (sc && /demo|snippet|preview|reprise|teaser/i.test(sc) && !/demo|snippet|preview|reprise|teaser/i.test(i.q || '')) sc = null;
-    // Apple Music wins (Dec 2, 2026: "if a song is added or in my apple music library, it does not need to
-    // (and should not) be in my soundcloud likes"). SoundCloud likes are only for tracks not on Apple Music.
-    var onApple = !!apple || i.from === 'apple music playlist' || !!sv.apple;
-    if (i.from === 'apple music playlist') apple = null;   // already in his Apple Music library
-    if (i.from === 'soundcloud like') { sc = null; apple = null; }  // his own like: left as is (asked him Dec 2)
-    if (onApple) sc = null;
+    var inApple = i.from === 'apple music playlist' || !!sv.apple;
+    var onApple = P.keep.apple && (!!apple || inApple);
+    var onSc = P.keep.sc && (!!sc || i.from === 'soundcloud like');
+    if (i.from === 'apple music playlist') apple = null;    // already in his Apple Music library
+    if (i.from === 'soundcloud like') sc = null;            // already liked
+    // His own SoundCloud likes from before he approved the library cleanup are handled by that cleanup.
+    var ownOld = i.from === 'soundcloud like' && !(P.cleanupApprovedAt && (i.added || 0) > P.cleanupApprovedAt);
+    if (ownOld) apple = null;
+    if (!P.keep.apple) apple = null;
+    if (!P.keep.sc) sc = null;
+    if (P.oneCopy) {
+      var home = null;
+      P.order.forEach(function (pl) { if (!home && (pl === 'apple' ? onApple : onSc)) home = pl; });
+      if (home === 'apple') sc = null;
+      if (home === 'sc') apple = null;
+    }
     return { apple: apple, sc: sc };
   }
-  // A SoundCloud like Clean Crate made for a track that is (or is going) in his Apple Music library gets undone.
+  // A SoundCloud like that should go because the song lives on Apple Music (one copy only).
   function likedByUs(i) { var sv = i.saved || {}; if (sv.scRemovedAt) return false; return !!sv.sc || (i.pushTo === 'soundcloud' && !!i.pushedAt); }
+  function shouldUnlike(i, t) {
+    var P = prefs(), sv = i.saved || {};
+    if (!P.oneCopy || P.order[0] !== 'apple' || sv.scRemovedAt) return false;
+    var inApple = !!(t.apple || sv.apple || i.from === 'apple music playlist');
+    if (!inApple) return false;
+    if (likedByUs(i)) return true;
+    return i.from === 'soundcloud like' && !!(P.cleanupApprovedAt && (i.added || 0) > P.cleanupApprovedAt);
+  }
   function markSave() {
     var n = 0;
     state.items.forEach(function (i) {
-      if (i.deleted && !i.cleanedAt) return;               // skipped/removed tracks: leave alone
+      if (i.kind || (i.deleted && !i.cleanedAt)) return;   // settings/library records, skipped/removed tracks: leave alone
       var t = saveTargets(i), cur = i.save || {}, sv = i.saved || {};
       if (cur.apple !== t.apple || cur.sc !== t.sc) { i.save = t; i.updatedAt = Date.now(); n++; }
       // a dig pick waiting for a SoundCloud like goes to Apple Music instead when it's there
       if (t.apple && i.pushTo === 'soundcloud' && !i.pushedAt) { delete i.pushTo; i.updatedAt = Date.now(); n++; }
-      var unlike = i.from !== 'soundcloud like' && likedByUs(i) && !!(t.apple || sv.apple);
-      if (unlike && !i.unlike) { i.unlike = true; i.unlikeUrl = cur.sc || i.pushUrl || i.soundcloud || null; i.updatedAt = Date.now(); n++; }
+      var unlike = shouldUnlike(i, t);
+      if (unlike && !i.unlike) { i.unlike = true; i.unlikeUrl = cur.sc || scUrlOf(i); i.updatedAt = Date.now(); n++; }
       if (!unlike && i.unlike) { delete i.unlike; delete i.unlikeUrl; i.updatedAt = Date.now(); n++; }
     });
     if (n) { saveLocal(); if (remote.mode === 'kv') schedulePush(); }
+  }
+
+
+  /* =========================================================== music libraries (settings + cleanup preview) */
+  function libMoves() { return state.items.filter(function (i) { return i.kind === 'libmove'; }); }
+  function renderLibraries() {
+    if (!$('lib-card')) return;
+    var P = prefs();
+    $('lib-keep-apple').checked = !!P.keep.apple;
+    $('lib-keep-sc').checked = !!P.keep.sc;
+    $('lib-one').checked = !!P.oneCopy;
+    $('lib-first').value = P.order[0];
+    $('lib-first-row').hidden = !P.oneCopy || !(P.keep.apple && P.keep.sc);
+    $('lib-pl').checked = !!P.playlists;
+    $('lib-private').checked = !!P.privatePlaylists;
+    var moves = libMoves(), pending = moves.filter(function (m) { return m.status === 'preview'; });
+    var approved = moves.filter(function (m) { return m.status === 'approved'; }).length;
+    var done = moves.filter(function (m) { return m.status === 'done'; }).length;
+    $('lib-cleanup').hidden = !moves.length;
+    if (moves.length) {
+      var to = function (m) { return m.move === 'apple→sc' ? 'SoundCloud' : 'Apple Music'; };
+      $('lib-cleanup-text').textContent = pending.length
+        ? pending.length + ' song' + (pending.length === 1 ? ' is' : 's are') + ' in more than one library. Approving keeps each one only where your settings say (it is added there first, then removed from the other). Tap "Keep both" on any you want left alone.'
+        : (approved ? approved + (approved === 1 ? ' approved move is' : ' approved moves are') + ' being done (within the hour while the laptop is on). ' : '') + done + ' done.';
+      var ul = $('lib-cleanup-list'); ul.textContent = '';
+      moves.filter(function (m) { return m.status === 'preview' || m.status === 'keep'; }).slice(0, 400).forEach(function (m) {
+        var li = document.createElement('li'); if (m.status === 'keep') li.className = 'keep';
+        var t = document.createElement('span'); t.textContent = m.q + ' → ' + to(m); li.appendChild(t);
+        var b = document.createElement('button'); b.className = 'ghost'; b.type = 'button';
+        b.textContent = m.status === 'keep' ? 'Undo' : 'Keep both';
+        b.addEventListener('click', function () { m.status = m.status === 'keep' ? 'preview' : 'keep'; commit(m); renderLibraries(); });
+        li.appendChild(b); ul.appendChild(li);
+      });
+      $('lib-approve').hidden = !pending.length;
+    }
+    var note = $('lib-note');
+    note.hidden = !pending.length;
+    note.textContent = 'Library cleanup ready: ' + pending.length + ' song' + (pending.length === 1 ? '' : 's') + ' to keep in one place. Review →';
+  }
+  function libSave(patch) { setPrefs(patch); $('lib-saved').textContent = 'Saved. Applies within the hour.'; renderLibraries(); }
+  if ($('lib-card')) {
+    $('lib-keep-apple').addEventListener('change', function () { var k = prefs().keep; k.apple = this.checked; libSave({ keep: k }); });
+    $('lib-keep-sc').addEventListener('change', function () { var k = prefs().keep; k.sc = this.checked; libSave({ keep: k }); });
+    $('lib-one').addEventListener('change', function () { libSave({ oneCopy: this.checked }); });
+    $('lib-first').addEventListener('change', function () { libSave({ order: this.value === 'sc' ? ['sc', 'apple'] : ['apple', 'sc'] }); });
+    $('lib-pl').addEventListener('change', function () { libSave({ playlists: this.checked }); });
+    $('lib-private').addEventListener('change', function () { libSave({ privatePlaylists: this.checked }); });
+    $('lib-approve').addEventListener('click', function () {
+      libMoves().forEach(function (m) { if (m.status === 'preview') { m.status = 'approved'; m.approvedAt = Date.now(); commit(m); } });
+      setPrefs({ cleanupApprovedAt: Date.now() });
+      renderLibraries();
+    });
+    $('lib-note').addEventListener('click', function () {
+      $('crate-settings').hidden = false; $('crate-gear').setAttribute('aria-expanded', 'true');
+      $('lib-card').open = true; $('lib-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 
   function autoClean() {
@@ -1031,6 +1127,7 @@
   function costOf(items) { var c = 0; items.forEach(function (i) { var o = buyOption(i); if (o) c += o.priceValue != null ? o.priceValue : 1; }); return c; }
 
   function renderCrate() {
+    renderLibraries();
     if (!state.tab) state.tab = 'get';
     if (!$('carts').hidden) { renderCarts(); renderBadge(); return; }
     var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library');

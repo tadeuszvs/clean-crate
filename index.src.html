@@ -178,6 +178,12 @@ a.item:hover { background: var(--paper); }
 .gear { width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--panel); color: var(--muted); font-size: 19px; padding: 0; display: grid; place-items: center; cursor: pointer; flex: none; }
 .gear[aria-expanded="true"] { color: var(--ink); border-color: var(--ink); }
 .crate-sum { margin: 4px 0 0; }
+.lib-opt { display: flex; align-items: center; gap: 10px; font-size: 15px; padding: 6px 0; }
+.lib-opt input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent, #222); }
+.lib-sub { padding-left: 32px; color: var(--muted, #666); }
+.lib-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.lib-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.lib-list li.keep { opacity: .5; }
 .crate-settings { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--panel); }
 .crate-settings details.sync.sync-top { margin: 0; padding: 0; border: 0; background: none; }
 .seg { display: flex; padding: 4px; gap: 4px; border-radius: 14px; background: var(--panel); border: 1.5px solid var(--line); }
@@ -436,6 +442,23 @@ canvas.spec { width: 100%; height: 170px; display: block; }
         <button class="ghost" type="button" id="recheck-all">Re-check prices</button>
         <button class="ghost" type="button" id="copy-list">Copy list</button>
       </div>
+      <details class="sync sync-top" id="lib-card">
+        <summary>Music libraries</summary>
+        <p class="hint" style="margin: 8px 0">Which of your linked platforms keep new music</p>
+        <label class="lib-opt"><input type="checkbox" id="lib-keep-apple"> Apple Music library</label>
+        <label class="lib-opt"><input type="checkbox" id="lib-keep-sc"> SoundCloud likes</label>
+        <label class="lib-opt"><input type="checkbox" id="lib-one"> Only one copy of each song</label>
+        <label class="lib-opt lib-sub" id="lib-first-row">Keep it on <select id="lib-first"><option value="apple">Apple Music</option><option value="sc">SoundCloud</option></select> when both have it</label>
+        <label class="lib-opt"><input type="checkbox" id="lib-pl"> Genre playlists on each platform (Clean Crate · UKG and so on), newest first</label>
+        <label class="lib-opt lib-sub"><input type="checkbox" id="lib-private"> Keep those playlists private</label>
+        <p class="hint" id="lib-saved" style="margin-top: 6px"></p>
+        <div id="lib-cleanup" hidden>
+          <h3 class="sec-h" style="margin-top: 14px">Library cleanup</h3>
+          <p class="hint" id="lib-cleanup-text"></p>
+          <ul class="lib-list" id="lib-cleanup-list"></ul>
+          <div class="row" style="margin-top: 10px"><button class="secondary" type="button" id="lib-approve">Approve cleanup</button></div>
+        </div>
+      </details>
       <details class="sync sync-top" id="sync-card">
         <summary>Connect your phone or another device</summary>
         <p class="hint" id="sync-text"></p>
@@ -463,6 +486,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       <button type="button" role="tab" data-tab="library" id="tab-library"><span>In library</span><small id="n-library"></small></button>
     </div>
     <button class="cart-note" type="button" id="cart-note" hidden></button>
+    <button class="cart-note" type="button" id="lib-note" hidden></button>
     <div class="mixbar" id="mixbar" hidden>
       <span id="mix-label"></span>
       <button type="button" id="mix-clear">Show all</button>

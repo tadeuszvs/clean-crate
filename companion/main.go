@@ -461,6 +461,10 @@ func setStatus(items []map[string]any, errText string) {
 					freeForLaptop++
 				}
 			}
+			if str(i["kind"]) == "libmove" && str(i["status"]) == "approved" {
+				savesPending++
+				continue
+			}
 			if del && i["cleanedAt"] == nil {
 				continue
 			}
@@ -476,6 +480,10 @@ func setStatus(items []map[string]any, errText string) {
 			}
 			if save != nil && str(save["sc"]) != "" && str(save["apple"]) == "" && (saved == nil || saved["sc"] == nil) {
 				pend = true
+			}
+			if str(i["kind"]) == "libmove" && str(i["status"]) == "approved" {
+				savesPending++
+				continue
 			}
 			if i["unlike"] == true { // a Clean Crate SoundCloud like to undo: the track is in Apple Music
 				pend = true
