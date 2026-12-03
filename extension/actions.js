@@ -3,6 +3,8 @@
 // wrong_match, signed_out, owned, not_found. Anything else is retried later.
 
 async function ccAppleAdd(t) {
+  // only ever act on one song's own page: an album page's "…" menu adds the whole album
+  if (!/\/song\//.test(location.pathname)) return { ok: false, reason: 'not a song page' };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const has = (hay, ws) => ws.every((w) => (' ' + hay + ' ').includes(' ' + w + ' '));
@@ -106,6 +108,8 @@ async function ccBeatportCart(t) {
 // Add the song to one of the app's own genre playlists on Apple Music (creates it, private, if it
 // doesn't exist yet). t.playlist = "Clean Crate · UKG", t.private, t.exists (created earlier).
 async function ccApplePlaylist(t) {
+  // only ever act on one song's own page: an album page's "…" menu adds the whole album
+  if (!/\/song\//.test(location.pathname)) return { ok: false, reason: 'not a song page' };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const moreBtn = () => document.querySelector('.song-header-page .song__action-buttons button.contextual-menu__trigger, .song-header-page button.contextual-menu__trigger') ||
