@@ -13,7 +13,7 @@ async function ccAppleAdd(t) {
       .map((b) => ({ b, r: b.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.top < 260)
       .sort((a, c) => c.r.right - a.r.right).map((x) => x.b)[0];
   for (let k = 0; k < 20 && !moreBtn(); k++) await sleep(500);
-  if (!moreBtn()) return { ok: false, reason: signIn() ? 'signed_out' : 'page did not load' };
+  if (!moreBtn()) return { ok: false, reason: signIn() ? 'signed_out' : 'page did not load (' + document.visibilityState + ', ' + location.pathname.slice(0, 40) + ', header ' + !!document.querySelector('.song-header-page') + ', triggers ' + document.querySelectorAll('button.contextual-menu__trigger').length + ', text ' + document.body.innerText.length + ')' };
   const parts = t.track.split(' - ');
   const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
   const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w));

@@ -98,7 +98,7 @@ async function run() {
       if (res.ok || ['wrong_match', 'owned', 'not_found'].includes(res.reason)) delete tries[key];
       else tries[key] = { n: tr.n + 1, at: now };
       if (res.reason === 'signed_out') blocked.add(site);
-      log.push({ at: now, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
+      log.push({ at: now, v: chrome.runtime.getManifest().version, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
       await fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, type: t.type, ...res }) }).catch(() => {});
     }
     fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '__ext', type: 'heartbeat', ok: true, reason: JSON.stringify(log.slice(0, 10)) }) }).catch(() => {});
