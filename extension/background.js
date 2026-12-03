@@ -50,7 +50,7 @@ function doAction(t) {
 function openWindow(url) {
   return new Promise((resolve, reject) => {
     chrome.windows.getLastFocused((last) => {
-      const W = 420, H = 520;
+      const W = 1000, H = 720;
       const left = Math.max(0, (last && last.left || 0) + (last && last.width || 1280) - W - 8);
       const top = Math.max(0, (last && last.top || 0) + (last && last.height || 800) - H - 8);
       chrome.windows.create({ url, type: 'popup', focused: false, width: W, height: H, left, top }, (win) => {

@@ -105,9 +105,12 @@ async function ccBeatportCart(t) {
 async function ccApplePlaylist(t) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const moreBtn = () => document.querySelector('.song-header-page .song__action-buttons button.contextual-menu__trigger');
-  for (let k = 0; k < 20 && !moreBtn(); k++) await sleep(500);
-  if (!moreBtn()) return { ok: false, reason: [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || '')) ? 'signed_out' : 'page did not load' };
+  const moreBtn = () => document.querySelector('.song-header-page .song__action-buttons button.contextual-menu__trigger, .song-header-page button.contextual-menu__trigger') ||
+    [...document.querySelectorAll('button[aria-label="more"], button[aria-label="More"]')]
+      .map((b) => ({ b, r: b.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.top < 260)
+      .sort((a, c) => c.r.right - a.r.right).map((x) => x.b)[0];
+  for (let k = 0; k < 24 && !moreBtn(); k++) await sleep(500);
+  if (!moreBtn()) return { ok: false, reason: [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || '')) ? 'signed_out' : 'page did not load (' + innerWidth + 'x' + innerHeight + ', triggers ' + document.querySelectorAll('button.contextual-menu__trigger').length + ')' };
   const parts = t.track.split(' - ');
   const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
   const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w));
@@ -162,8 +165,10 @@ async function ccScPlaylist(t) {
   if (tw.length && !tw.every((w) => (' ' + heading + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
   addBtn().click();
   let filter = null;
-  for (let k = 0; k < 16 && !(filter = [...document.querySelectorAll('input')].find((x) => /filter playlists/i.test(x.placeholder || ''))); k++) await sleep(500);
+  const findFilter = () => { for (const d of docs()) { const x = [...d.querySelectorAll('input')].find((i) => /filter playlists/i.test(i.placeholder || '')); if (x) return x; } return null; };
+  for (let k = 0; k < 30 && !(filter = findFilter()); k++) { await sleep(500); if (k === 12) { const b2 = addBtn(); if (b2) b2.click(); } }
   if (!filter) return { ok: false, reason: 'no playlist box' };
+  const document = filter.ownerDocument;   // the box may be drawn in the top page or inside the track frame
   const close = () => { const c = document.querySelector('.modal__closeButton, button[title="Close"]'); if (c) c.click(); };
   const rowFor = () => [...document.querySelectorAll('a')].filter((a) => (a.textContent || '').trim() === t.playlist)
     .map((a) => { let p = a; for (let k = 0; k < 6 && p; k++) { p = p.parentElement; const b = p && [...p.querySelectorAll('button')].find((x) => /add to playlist|added/i.test(x.textContent || '')); if (b) return b; } return null; }).find(Boolean);
