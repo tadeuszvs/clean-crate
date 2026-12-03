@@ -23,6 +23,7 @@ type todo struct {
 	List  string `json:"playlist,omitempty"` // playlist_add: "Clean Crate · UKG"
 	On    string `json:"on,omitempty"`       // playlist_add: apple | sc
 	Note  string `json:"note,omitempty"`
+	By    string `json:"by,omitempty"` // "extension" while the browser extension is active: the engine skips it
 }
 
 var playlistGenre = []struct{ re, name string }{
@@ -175,12 +176,26 @@ var lastTodo string
 
 func writeTodo(items []map[string]any) int {
 	t := buildTodo(items)
+	if extensionActive() {
+		failed := map[string]bool{} // the extension already tried and failed: leave it to the engine
+		for _, i := range items {
+			if lt := sub(i, "lastTry"); lt != nil {
+				failed[str(i["id"])+"|"+str(lt["type"])] = true
+			}
+		}
+		for k := range t {
+			if byExtension(t[k]) && !failed[t[k].ID+"|"+t[k].Type] {
+				t[k].By = "extension"
+			}
+		}
+	}
 	counts := map[string]int{}
 	for _, x := range t {
 		counts[x.Type]++
 	}
-	b, _ := json.MarshalIndent(map[string]any{"at": time.Now().Format(time.RFC3339), "counts": counts, "todo": t}, "", "  ")
-	sig, _ := json.Marshal(t)
+	b, _ := json.MarshalIndent(map[string]any{"at": time.Now().Format(time.RFC3339), "counts": counts,
+		"extensionActive": extensionActive(), "extensionTypes": extensionTypes, "todo": t}, "", "  ")
+	sig, _ := json.Marshal(map[string]any{"t": t, "x": extensionActive()})
 	if string(sig) != lastTodo && !cfg.DryRun {
 		p := filepath.Join(cfg.Assets, "_Clean Crate", "engine-todo.json")
 		os.MkdirAll(filepath.Dir(p), 0o755)

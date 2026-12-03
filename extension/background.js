@@ -1,0 +1,79 @@
+// Clean Crate extension: every minute, ask the Clean Crate Companion on this computer which website
+// actions are out of step, do them in background tabs of this (signed-in) browser, report results.
+importScripts('actions.js');
+const API = 'http://127.0.0.1:47823';
+const PER_RUN = 8;
+
+chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create('tick', { periodInMinutes: 1 }); run(); });
+chrome.runtime.onStartup.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 1 }));
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') run(); });
+chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m === 'run') { run().then(() => reply(true)); return true; } });
+
+const plan = {
+  apple_add: { wait: 3500, func: ccAppleAdd, args: (t) => [t] },
+  sc_like: { wait: 3000, func: ccSoundCloud, args: (t) => [t, true] },
+  sc_unlike: { wait: 3000, func: ccSoundCloud, args: (t) => [t, false] },
+  cart_add: { wait: 3000, func: ccBeatportCart, args: (t) => [t] },
+};
+
+function openTab(url) {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.create({ url, active: false }, (tab) => {
+      if (chrome.runtime.lastError || !tab) return reject(new Error('could not open tab'));
+      const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(l); resolve(tab.id); }, 30000);
+      function l(id, info) { if (id === tab.id && info.status === 'complete') { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(l); resolve(tab.id); } }
+      chrome.tabs.onUpdated.addListener(l);
+    });
+  });
+}
+
+async function doAction(t) {
+  const p = plan[t.type];
+  if (!p || !t.url) return { ok: false, reason: 'unsupported' };
+  let tabId = null;
+  try {
+    tabId = await openTab(t.url);
+    await new Promise((r) => setTimeout(r, p.wait));
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: p.func, args: p.args(t) });
+    return (res && res.result) || { ok: false, reason: 'no result' };
+  } catch (e) {
+    return { ok: false, reason: String(e && e.message || e).slice(0, 120) };
+  } finally {
+    if (tabId !== null) chrome.tabs.remove(tabId).catch(() => {});
+  }
+}
+
+let running = false;
+async function run() {
+  if (running) return;
+  running = true;
+  const log = [];
+  try {
+    const r = await fetch(API + '/todo');
+    if (!r.ok) throw new Error('companion ' + r.status);
+    const { todo = [] } = await r.json();
+    const { tries = {} } = await chrome.storage.local.get('tries');
+    const now = Date.now(), blocked = new Set();
+    let n = 0;
+    for (const t of todo) {
+      if (n >= PER_RUN) break;
+      const site = t.type === 'apple_add' ? 'apple' : t.type === 'cart_add' ? 'beatport' : 'soundcloud';
+      if (blocked.has(site)) continue;
+      const key = t.type + '|' + t.id, tr = tries[key] || { n: 0, at: 0 };
+      if (tr.n >= 3 && now - tr.at < 6 * 3600e3) continue;     // keeps failing: wait 6 hours
+      const res = await doAction(t);
+      n++;
+      if (res.ok || ['wrong_match', 'owned', 'not_found'].includes(res.reason)) delete tries[key];
+      else tries[key] = { n: tr.n + 1, at: now };
+      if (res.reason === 'signed_out') blocked.add(site);
+      log.push({ at: now, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
+      await fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, type: t.type, ...res }) }).catch(() => {});
+    }
+    const { history = [] } = await chrome.storage.local.get('history');
+    await chrome.storage.local.set({ tries, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
+  } catch (e) {
+    await chrome.storage.local.set({ last: { at: Date.now(), error: /fetch/i.test(String(e)) ? 'The Clean Crate Companion isn’t running on this computer.' : String(e) } });
+  } finally {
+    running = false;
+  }
+}

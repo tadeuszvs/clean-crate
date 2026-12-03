@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.2"
+const version = "companion-1.3"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -83,7 +83,10 @@ func main() {
 		return
 	}
 	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/quit" { // used by a newer copy that is installing itself
+		if extensionHandler(w, r) {
+			return
+		}
+		if r.URL.Path == "/quit" && r.Header.Get("X-Clean-Crate") == "quit" { // a newer copy installing itself
 			w.Write([]byte("bye"))
 			go func() { time.Sleep(300 * time.Millisecond); os.Exit(0) }()
 			return
@@ -98,7 +101,7 @@ func main() {
 	lastCrate := time.Time{}
 	for {
 		checkUpdate()
-		force := time.Since(lastCrate) > 10*time.Minute
+		force := time.Since(lastCrate) > 3*time.Minute
 		if tick(force) || force {
 			lastCrate = time.Now()
 		}
@@ -136,10 +139,44 @@ func getCrate() (map[string]any, []map[string]any, error) {
 }
 
 // saveCrate: GET fresh, apply patches to those ids only, PUT the whole crate back.
+// saveCrateFn: GET fresh, run each change function on its record, PUT back; returns the fresh items.
+func saveCrateFn(fns map[string]func(map[string]any)) ([]map[string]any, error) {
+	crateMu.Lock()
+	defer crateMu.Unlock()
+	doc, items, err := getCrate()
+	if err != nil {
+		return nil, err
+	}
+	now := float64(time.Now().UnixMilli())
+	for _, i := range items {
+		if f, ok := fns[str(i["id"])]; ok {
+			f(i)
+			i["updatedAt"] = now
+		}
+	}
+	if cfg.DryRun {
+		return items, nil
+	}
+	body, _ := json.Marshal(doc)
+	req, _ := http.NewRequest("PUT", cfg.SyncURL, bytes.NewReader(body))
+	req.Header.Set("content-type", "application/json")
+	r, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	r.Body.Close()
+	if r.StatusCode >= 300 {
+		return nil, fmt.Errorf("crate save %d", r.StatusCode)
+	}
+	return items, nil
+}
+
 func saveCrate(patches map[string]map[string]any) error {
 	if len(patches) == 0 || cfg.DryRun {
 		return nil
 	}
+	crateMu.Lock()
+	defer crateMu.Unlock()
 	doc, items, err := getCrate()
 	if err != nil {
 		return err
@@ -516,7 +553,9 @@ func setStatus(items []map[string]any, errText string) {
 		status["freeForLaptop"] = freeForLaptop
 		status["savesPending"] = savesPending
 		status["rekordboxPending"] = rekordboxPending()
+		currentItems = items
 		status["todo"] = writeTodo(items)
+		status["extensionActive"] = extensionActive()
 	}
 	// write the file when something changed, or every 30 minutes as a heartbeat
 	cp := map[string]any{}

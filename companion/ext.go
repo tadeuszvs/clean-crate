@@ -1,0 +1,236 @@
+package main
+
+// Local connection for the Clean Crate browser extension. The extension asks for the website
+// actions on the to-do list (GET /todo), does them in the user's own signed-in browser, and reports
+// each result (POST /result). The companion records results in the crate and recomputes the list.
+// Only requests from a browser extension are accepted (web pages can't fake their Origin).
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Actions the extension handles today; the rest stay with the hourly engine until it can.
+var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport)"}
+
+func byExtension(t todo) bool {
+	switch t.Type {
+	case "apple_add", "sc_like", "sc_unlike":
+		return true
+	case "cart_add":
+		return t.Store == "Beatport"
+	}
+	return false
+}
+
+var (
+	crateMu      sync.Mutex
+	extMu        sync.Mutex
+	extSeen      time.Time
+	extNotes     = map[string]string{}
+	currentItems []map[string]any
+)
+
+func extensionActive() bool {
+	extMu.Lock()
+	defer extMu.Unlock()
+	return time.Since(extSeen) < 15*time.Minute
+}
+
+func fromExtension(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	return strings.HasPrefix(o, "chrome-extension://") || strings.HasPrefix(o, "moz-extension://") || strings.HasPrefix(o, "safari-web-extension://")
+}
+
+func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
+	switch r.URL.Path {
+	case "/todo", "/result":
+	default:
+		return false
+	}
+	if !fromExtension(r) {
+		http.Error(w, "extensions only", http.StatusForbidden)
+		return true
+	}
+	w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+	w.Header().Set("Access-Control-Allow-Headers", "content-type")
+	w.Header().Set("content-type", "application/json")
+	if r.Method == http.MethodOptions {
+		return true
+	}
+	extMu.Lock()
+	extSeen = time.Now()
+	extMu.Unlock()
+	if r.URL.Path == "/todo" {
+		mu.Lock()
+		items := currentItems
+		mu.Unlock()
+		var out []todo
+		for _, t := range buildTodo(items) {
+			if byExtension(t) {
+				out = append(out, t)
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"todo": out, "version": version})
+		return true
+	}
+	var res struct {
+		ID     string `json:"id"`
+		Type   string `json:"type"`
+		OK     bool   `json:"ok"`
+		Reason string `json:"reason"` // wrong_match | signed_out | owned | not_found | error text
+		Price  string `json:"price"`
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	if json.Unmarshal(body, &res) != nil || res.ID == "" {
+		http.Error(w, "bad result", 400)
+		return true
+	}
+	if res.Reason == "signed_out" {
+		site := map[string]string{"apple_add": "music.apple.com", "sc_like": "soundcloud.com", "sc_unlike": "soundcloud.com", "cart_add": "the store"}[res.Type]
+		addExtensionNote("Sign in to " + site + " in Chrome so Clean Crate can keep your library in step.")
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		return true
+	}
+	fn := resultPatch(res.Type, res.OK, res.Reason, res.Price)
+	if fn == nil {
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "recorded": false})
+		return true
+	}
+	if res.OK {
+		inner := fn
+		fn = func(i map[string]any) { inner(i); delete(i, "lastTry") }
+	}
+	fresh, err := saveCrateFn(map[string]func(map[string]any){res.ID: fn})
+	if err != nil {
+		http.Error(w, err.Error(), 502)
+		return true
+	}
+	mu.Lock()
+	currentItems = fresh
+	mu.Unlock()
+	writeTodo(fresh)
+	json.NewEncoder(w).Encode(map[string]any{"ok": true, "recorded": true})
+	return true
+}
+
+func subOrNew(i map[string]any, k string) map[string]any {
+	m, ok := i[k].(map[string]any)
+	if !ok {
+		m = map[string]any{}
+		i[k] = m
+	}
+	return m
+}
+
+// resultPatch turns one extension result into a change on that crate record (nil = nothing to record).
+func resultPatch(typ string, ok bool, reason, price string) func(map[string]any) {
+	now := float64(time.Now().UnixMilli())
+	switch typ {
+	case "apple_add":
+		return func(i map[string]any) {
+			lib := str(i["kind"]) == "libmove"
+			switch {
+			case ok && lib:
+				i["appleDoneAt"] = now
+			case ok:
+				subOrNew(i, "saved")["apple"] = now
+				if str(i["pushTo"]) != "" && i["pushedAt"] == nil {
+					i["pushedAt"], i["pushResult"] = now, "added to Apple Music"
+				}
+			case reason == "wrong_match" && lib:
+				i["status"], i["note"] = "keep", "Apple version differs"
+			case reason == "wrong_match":
+				subOrNew(i, "save")["apple"] = nil
+				subOrNew(i, "saved")["appleNote"] = "wrong match"
+			default:
+				i["lastTry"] = map[string]any{"at": now, "type": typ, "reason": reason}
+			}
+		}
+	case "sc_like":
+		return func(i map[string]any) {
+			if !ok {
+				if reason == "wrong_match" {
+					subOrNew(i, "saved")["scNote"] = "wrong match"
+				} else {
+					i["lastTry"] = map[string]any{"at": now, "type": typ, "reason": reason}
+				}
+				return
+			}
+			subOrNew(i, "saved")["sc"] = now
+			if str(i["pushTo"]) == "soundcloud" && i["pushedAt"] == nil {
+				i["pushedAt"], i["pushResult"] = now, "liked on SoundCloud"
+			}
+		}
+	case "sc_unlike":
+		return func(i map[string]any) {
+			if !ok {
+				i["lastTry"] = map[string]any{"at": now, "type": typ, "reason": reason}
+				return
+			}
+			if str(i["kind"]) == "libmove" {
+				i["status"], i["doneAt"] = "done", now
+				return
+			}
+			s := subOrNew(i, "saved")
+			s["sc"], s["scRemovedAt"] = nil, now
+			delete(i, "unlike")
+			delete(i, "unlikeUrl")
+			if str(i["pushResult"]) != "" {
+				i["pushResult"] = "added to Apple Music (SoundCloud like removed)"
+			}
+		}
+	case "cart_add":
+		return func(i map[string]any) {
+			c := subOrNew(i, "cart")
+			switch {
+			case ok:
+				c["status"], c["addedAt"] = "added", now
+				if str(c["store"]) == "Beatport" {
+					c["cartUrl"] = "https://www.beatport.com/cart"
+				} else {
+					c["cartUrl"] = c["url"]
+				}
+				if price != "" {
+					c["price"] = price
+				}
+			case reason == "owned":
+				c["status"] = "paid"
+			case reason == "wrong_match" || reason == "not_found":
+				c["status"], c["note"] = "failed", map[string]string{"wrong_match": "Store page isn't this exact track", "not_found": "Not sold as a single track"}[reason]
+			default:
+				i["lastTry"] = map[string]any{"at": now, "type": typ, "reason": reason}
+			}
+		}
+	}
+	return nil
+}
+
+// addExtensionNote puts one line under "## Browser" in needs-you.md (the bell shows it).
+func addExtensionNote(line string) {
+	extMu.Lock()
+	if extNotes[line] != "" {
+		extMu.Unlock()
+		return
+	}
+	extNotes[line] = "1"
+	extMu.Unlock()
+	p := filepath.Join(cfg.Assets, "_Clean Crate", "needs-you.md")
+	b, _ := os.ReadFile(p)
+	s := string(b)
+	if strings.Contains(s, line) {
+		return
+	}
+	s = strings.Replace(s, "- Nothing right now.", "", 1)
+	if !strings.Contains(s, "# Needs you") {
+		s = "# Needs you\n" + s
+	}
+	s = strings.TrimRight(s, "\n") + "\n\n## Browser\n- " + line + "\n"
+	os.WriteFile(p, []byte(s), 0o644)
+}

@@ -200,3 +200,63 @@ func TestTodo(t *testing.T) {
 		t.Fatal(got["c:playlist_add"])
 	}
 }
+
+func TestExtensionEndpoints(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "_Clean Crate"), 0o755)
+	crate := map[string]any{"items": []any{
+		map[string]any{"id": "a", "q": "A - Add", "save": map[string]any{"apple": "https://music.apple.com/us/song/1"}},
+		map[string]any{"id": "u", "q": "U - Gone", "unlike": true, "unlikeUrl": "https://soundcloud.com/u/x", "saved": map[string]any{"apple": 1.0, "sc": 1.0}},
+	}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "PUT" {
+			json.NewDecoder(r.Body).Decode(&crate)
+			return
+		}
+		json.NewEncoder(w).Encode(crate)
+	}))
+	defer srv.Close()
+	cfg = Config{SyncURL: srv.URL, Assets: root}
+	dataDir = root
+	_, items, _ := getCrate()
+	currentItems = items
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { extensionHandler(w, r) })
+	// a web page can't use it
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/todo", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	h(rr, req)
+	if rr.Code != 403 {
+		t.Fatal("web page allowed")
+	}
+	rr = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/todo", nil)
+	req.Header.Set("Origin", "chrome-extension://abc")
+	h(rr, req)
+	if !strings.Contains(rr.Body.String(), "apple_add") || !strings.Contains(rr.Body.String(), "sc_unlike") {
+		t.Fatal(rr.Body.String())
+	}
+	for _, body := range []string{`{"id":"a","type":"apple_add","ok":true}`, `{"id":"u","type":"sc_unlike","ok":true}`} {
+		rr = httptest.NewRecorder()
+		req = httptest.NewRequest("POST", "/result", strings.NewReader(body))
+		req.Header.Set("Origin", "chrome-extension://abc")
+		h(rr, req)
+		if rr.Code != 200 {
+			t.Fatal(rr.Body.String())
+		}
+	}
+	by := map[string]map[string]any{}
+	for _, x := range crate["items"].([]any) {
+		m := x.(map[string]any)
+		by[m["id"].(string)] = m
+	}
+	if by["a"]["saved"].(map[string]any)["apple"] == nil {
+		t.Fatal("apple save not recorded")
+	}
+	if by["u"]["unlike"] != nil || by["u"]["saved"].(map[string]any)["sc"] != nil || by["u"]["saved"].(map[string]any)["scRemovedAt"] == nil {
+		t.Fatalf("unlike not recorded: %v", by["u"])
+	}
+	if len(buildTodo(currentItems)) != 0 {
+		t.Fatalf("todo not cleared: %v", buildTodo(currentItems))
+	}
+}

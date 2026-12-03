@@ -73,7 +73,10 @@ func installIfNeeded() bool {
 		return false
 	}
 	// stop an older running copy so its files can be replaced
-	(&http.Client{Timeout: 3 * time.Second}).Get("http://127.0.0.1:47823/quit")
+	if req, err := http.NewRequest("GET", "http://127.0.0.1:47823/quit", nil); err == nil {
+		req.Header.Set("X-Clean-Crate", "quit")
+		(&http.Client{Timeout: 3 * time.Second}).Do(req)
+	}
 	time.Sleep(1500 * time.Millisecond)
 	home, _ := os.UserHomeDir()
 	var c Config
