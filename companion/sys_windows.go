@@ -3,6 +3,7 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -113,6 +114,30 @@ func installIfNeeded() bool {
 		notify("Installed, but couldn't start: " + err.Error())
 		return true
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--update" {
+		return true // silent self-update
+	}
 	notify("Clean Crate Companion is installed and running in the background.\n\nIt starts with Windows and files crate tracks you download (purchases and free downloads) into Rekordbox Assets.")
 	return true
+}
+
+// checkUpdate: a newer CleanCrateCompanion.exe dropped into Downloads\Clean Crate Companion installs
+// itself silently (it stops this copy, replaces it and starts again).
+func checkUpdate() {
+	src := filepath.Join(cfg.Downloads, "Clean Crate Companion", "CleanCrateCompanion.exe")
+	sf, err := os.Stat(src)
+	if err != nil {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	of, err := os.Stat(exe)
+	if err != nil || !sf.ModTime().After(of.ModTime()) || time.Since(sf.ModTime()) < 20*time.Second {
+		return
+	}
+	if err := exec.Command(src, "--update").Start(); err == nil {
+		log.Println("updating from", src)
+	}
 }

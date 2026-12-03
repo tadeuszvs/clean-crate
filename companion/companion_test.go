@@ -149,3 +149,18 @@ func TestNoArtistPurchase(t *testing.T) {
 		t.Fatal("matched an unbought track with no artist")
 	}
 }
+
+func TestNotices(t *testing.T) {
+	root := t.TempDir()
+	cfg = Config{Assets: root}
+	os.MkdirAll(filepath.Join(root, "_Clean Crate"), 0o755)
+	os.WriteFile(filepath.Join(root, "_Clean Crate", "needs-you.md"), []byte("# Needs you\n\n- Open the companion\n\n## Rekordbox: import these\n- UKG/A - B.flac\n- Solve CAPTCHA at https://hypeddit.com/x.\n"), 0o644)
+	p := noticesPatch(nil)
+	l := p["list"].([]any)
+	if len(l) != 3 || l[1].(map[string]any)["text"] != "Rekordbox: import these — UKG/A - B.flac" || l[2].(map[string]any)["url"] != "https://hypeddit.com/x" {
+		t.Fatalf("%v", l)
+	}
+	if noticesPatch([]map[string]any{{"id": "__notices", "list": l}}) != nil {
+		t.Fatal("unchanged notices re-saved")
+	}
+}

@@ -329,6 +329,59 @@
     });
   }
 
+
+  /* =========================================================== "Needs you" bell (every tab) */
+  // Only things that truly need a person: a step on a website (CAPTCHA, connect, sign-in), paying for
+  // carts, approving a library cleanup, and notes the laptop helpers leave (kind 'notices' record).
+  function bellEntries() {
+    var out = [];
+    liveItems().forEach(function (i) {
+      if (i.needsYou && tabOf(i) !== 'library') out.push({ text: (i.needsYou.step || 'One step needs you') + ': ' + i.q, url: i.needsYou.url, act: 'Do this step', done: function () { delete i.needsYou; commit(i); } });
+    });
+    var unpaid = liveItems().filter(function (i) { return i.cart && i.cart.status === 'added'; });
+    if (unpaid.length) {
+      var stores = {}; unpaid.forEach(function (i) { stores[i.cart.store] = (stores[i.cart.store] || 0) + 1; });
+      out.push({ text: 'Pay for ' + unpaid.length + ' track' + (unpaid.length === 1 ? '' : 's') + ' in your carts (' + Object.keys(stores).map(function (k) { return k + ' ' + stores[k]; }).join(', ') + ').', go: function () { show('crate'); if (typeof openCarts === 'function') openCarts(); } });
+    }
+    var pend = state.items.filter(function (i) { return i.kind === 'libmove' && i.status === 'preview'; }).length;
+    if (pend) out.push({ text: 'Library cleanup ready: ' + pend + ' song' + (pend === 1 ? '' : 's') + ' to keep in one place.', go: function () { show('crate'); $('lib-note').click(); } });
+    var rec = null; state.items.forEach(function (i) { if (i.id === '__notices') rec = i; });
+    if (rec && rec.list) {
+      var dis = rec.dismissed || [];
+      rec.list.forEach(function (n) {
+        if (dis.indexOf(n.text) >= 0) return;
+        out.push({ text: n.text, url: n.url, act: 'Open', done: function () { rec.dismissed = (rec.dismissed || []).concat([n.text]).slice(-200); commit(rec); } });
+      });
+    }
+    return out;
+  }
+  function renderBell() {
+    if (!$('bell')) return;
+    var e = bellEntries();
+    $('bell-n').hidden = !e.length; $('bell-n').textContent = String(e.length);
+    $('bell').classList.toggle('on', e.length > 0);
+    $('bell').setAttribute('aria-label', e.length ? 'Needs you: ' + e.length : 'Nothing needs you');
+    if ($('bell-panel').hidden) return;
+    $('bell-empty').hidden = e.length > 0;
+    var ul = $('bell-list'); ul.textContent = '';
+    e.forEach(function (x) {
+      var li = document.createElement('li');
+      var p = document.createElement('span'); p.textContent = x.text; li.appendChild(p);
+      var row = document.createElement('div'); row.className = 'row';
+      if (x.url) { var a = document.createElement('a'); a.className = 'btn primary'; a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = x.act || 'Open'; row.appendChild(a); }
+      if (x.go) { var g = document.createElement('button'); g.className = 'primary'; g.type = 'button'; g.textContent = 'Go'; g.addEventListener('click', function () { $('bell-panel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); x.go(); }); row.appendChild(g); }
+      if (x.done) { var d = document.createElement('button'); d.className = 'ghost'; d.type = 'button'; d.textContent = 'Done'; d.addEventListener('click', function () { x.done(); renderBell(); }); row.appendChild(d); }
+      li.appendChild(row); ul.appendChild(li);
+    });
+  }
+  if ($('bell')) {
+    $('bell').addEventListener('click', function () {
+      var open = $('bell-panel').hidden; $('bell-panel').hidden = !open; this.setAttribute('aria-expanded', String(open)); renderBell();
+    });
+    $('bell-close').addEventListener('click', function () { $('bell-panel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); });
+    setInterval(renderBell, 5000);
+  }
+
   function autoClean() {
     var n = 0;
     markFree();
@@ -1127,7 +1180,7 @@
   function costOf(items) { var c = 0; items.forEach(function (i) { var o = buyOption(i); if (o) c += o.priceValue != null ? o.priceValue : 1; }); return c; }
 
   function renderCrate() {
-    renderLibraries();
+    renderLibraries(); renderBell();
     if (!state.tab) state.tab = 'get';
     if (!$('carts').hidden) { renderCarts(); renderBadge(); return; }
     var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library');

@@ -28,3 +28,5 @@ func recycle(path string) error {
 	os.MkdirAll(d, 0o755)
 	return os.Rename(path, filepath.Join(d, filepath.Base(path)))
 }
+
+func checkUpdate() {}

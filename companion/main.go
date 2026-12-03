@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.0"
+const version = "companion-1.1"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -97,6 +97,7 @@ func main() {
 	once := len(os.Args) > 1 && os.Args[1] == "--once"
 	lastCrate := time.Time{}
 	for {
+		checkUpdate()
 		force := time.Since(lastCrate) > 10*time.Minute
 		if tick(force) || force {
 			lastCrate = time.Now()
@@ -144,12 +145,27 @@ func saveCrate(patches map[string]map[string]any) error {
 		return err
 	}
 	now := time.Now().UnixMilli()
+	seen := map[string]bool{}
+	for _, i := range items {
+		seen[str(i["id"])] = true
+	}
+	for id, p := range patches {
+		if p["__create"] == true && !seen[id] {
+			n := map[string]any{"id": id, "added": now}
+			items = append(items, n)
+			raw, _ := doc["items"].([]any)
+			doc["items"] = append(raw, n)
+		}
+	}
 	for _, i := range items {
 		p, ok := patches[str(i["id"])]
 		if !ok {
 			continue
 		}
 		for k, v := range p {
+			if k == "__create" {
+				continue
+			}
 			if k == "cart.status" {
 				if c, ok := i["cart"].(map[string]any); ok {
 					c["status"] = v
@@ -278,6 +294,9 @@ func tick(force bool) bool {
 				moveInto(c.path, filepath.Join(cfg.Downloads, "Clean Crate filed"))
 			}
 		}
+	}
+	if p := noticesPatch(items); p != nil {
+		patches["__notices"] = p
 	}
 	if err := saveCrate(patches); err != nil {
 		log.Println("crate save:", err)
@@ -654,4 +673,49 @@ func sortedKeys(m map[string]string) []string {
 	}
 	sort.Strings(k)
 	return k
+}
+
+var urlRe = regexp.MustCompile(`https?://\S+`)
+
+// noticesPatch mirrors _Clean Crate/needs-you.md (written by the laptop jobs) into the crate record
+// "__notices", so the app's "Needs you" bell shows them on every device. Nil when unchanged.
+func noticesPatch(items []map[string]any) map[string]any {
+	b, err := os.ReadFile(filepath.Join(cfg.Assets, "_Clean Crate", "needs-you.md"))
+	if err != nil {
+		return nil
+	}
+	list := []any{}
+	head := ""
+	for _, l := range strings.Split(strings.ReplaceAll(string(b), "\r", ""), "\n") {
+		t := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(t, "## "):
+			head = strings.TrimSpace(strings.TrimPrefix(t, "## "))
+		case strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* "):
+			txt := strings.TrimSpace(t[2:])
+			if txt == "" || strings.HasPrefix(strings.ToLower(txt), "nothing right now") {
+				continue
+			}
+			if head != "" {
+				txt = head + " — " + txt
+			}
+			n := map[string]any{"text": txt}
+			if u := urlRe.FindString(txt); u != "" {
+				n["url"] = strings.TrimRight(u, ").,")
+			}
+			list = append(list, n)
+		}
+	}
+	var cur any
+	for _, i := range items {
+		if str(i["id"]) == "__notices" {
+			cur = i["list"]
+		}
+	}
+	a, _ := json.Marshal(cur)
+	c, _ := json.Marshal(list)
+	if string(a) == string(c) || (cur == nil && len(list) == 0) {
+		return nil
+	}
+	return map[string]any{"__create": true, "kind": "notices", "deleted": true, "q": "(needs you notes)", "list": list}
 }
