@@ -160,7 +160,9 @@ async function ccScPlaylist(t) {
   if (!addBtn()) return { ok: false, reason: 'no Add to playlist button' };
   const parts = t.track.split(' - ');
   const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
-  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w)).slice(0, 4);
+  // core title only: drop (…) / […] parts and "prod. / feat. / ft." tails, which SoundCloud pages write differently
+  const core = title.replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\b(prod|produced|feat|ft|with)\b.*$/i, ' ');
+  const tw = norm(core || title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix', 'prod'].includes(w)).slice(0, 3);
   const heading = norm(document.title);
   if (tw.length && !tw.every((w) => (' ' + heading + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
   addBtn().click();

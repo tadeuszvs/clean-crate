@@ -127,7 +127,7 @@ async function run() {
         if (res.reason === 'not_ready') waitPl[pk] = now; else delete waitPl[pk];
       }
       n++;
-      if (res.ok || ['wrong_match', 'owned', 'not_found', 'not_ready', 'free'].includes(res.reason)) delete tries[key];
+      if (res.ok || (t.type !== 'playlist_add' && ['wrong_match', 'owned', 'not_found', 'free'].includes(res.reason)) || res.reason === 'not_ready') delete tries[key];
       else tries[key] = { n: tr.n + 1, at: now };
       if (res.reason === 'signed_out') blocked.add(site);
       log.push({ at: now, v: chrome.runtime.getManifest().version, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
