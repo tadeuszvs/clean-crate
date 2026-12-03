@@ -27,6 +27,12 @@ function openTab(url) {
   });
 }
 
+// Apple Music album links with ?i=<track> open the album; the song's own page has the song menu.
+function pageFor(t) {
+  const m = t.type === 'apple_add' && /music\.apple\.com\/([a-z]{2})\/.*[?&]i=(\d+)/.exec(t.url);
+  return m ? 'https://music.apple.com/' + m[1] + '/song/' + m[2] : t.url;
+}
+
 // Each action gets at most 60 seconds, whatever the website does.
 function doAction(t) {
   const ref = { tabId: null };
@@ -41,7 +47,7 @@ async function doActionInner(t, ref) {
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
   try {
-    tabId = await openTab(t.url);
+    tabId = await openTab(pageFor(t));
     ref.tabId = tabId;
     await new Promise((r) => setTimeout(r, p.wait));
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: p.func, args: p.args(t) });
