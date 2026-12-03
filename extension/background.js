@@ -60,26 +60,30 @@ async function doActionInner(t, ref) {
   }
 }
 
-// Self-update: when newer files are dropped into this extension's folder, reload from disk.
-async function selfUpdate() {
-  try {
-    const m = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' }).then((r) => r.json());
-    if (m.version && m.version !== chrome.runtime.getManifest().version) { chrome.runtime.reload(); return true; }
-  } catch (e) {}
+// Self-update: the companion says which extension version is waiting in its folder; if it's newer
+// than this one, reload from disk (unpacked extensions re-read their files on reload).
+function newer(a, b) {
+  const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+function selfUpdate(data) {
+  if (data && newer(data.extVersion, chrome.runtime.getManifest().version)) { chrome.runtime.reload(); return true; }
   return false;
 }
 
 // Never get stuck: a run that's been going for more than 4 minutes is treated as dead.
 let running = 0;
 async function run() {
-  if (await selfUpdate()) return;
   if (running && Date.now() - running < 4 * 60e3) return;
   running = Date.now();
   const log = [];
   try {
     const r = await fetch(API + '/todo');
     if (!r.ok) throw new Error('companion ' + r.status);
-    const { todo = [] } = await r.json();
+    const data = await r.json();
+    if (selfUpdate(data)) return;
+    const { todo = [] } = data;
     const { tries = {} } = await chrome.storage.local.get('tries');
     const now = Date.now(), blocked = new Set();
     let n = 0;

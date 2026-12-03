@@ -86,7 +86,10 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 				out = append(out, t)
 			}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"todo": out, "version": version})
+		// newest extension files waiting in Downloads\Clean Crate Companion\Clean Crate extension
+		var man map[string]any
+		loadJSON(filepath.Join(cfg.Downloads, "Clean Crate Companion", "Clean Crate extension", "manifest.json"), &man)
+		json.NewEncoder(w).Encode(map[string]any{"todo": out, "version": version, "extVersion": str(man["version"])})
 		return true
 	}
 	var res struct {
