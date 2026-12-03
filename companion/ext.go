@@ -43,8 +43,13 @@ func extensionActive() bool {
 	return time.Since(extSeen) < 15*time.Minute
 }
 
+// fromExtension: web pages always send an Origin header on cross-site requests, so any request whose
+// Origin is a website is refused. Extensions send their own chrome-extension:// origin, or none at all.
 func fromExtension(r *http.Request) bool {
 	o := r.Header.Get("Origin")
+	if o == "" {
+		return r.Header.Get("Sec-Fetch-Site") != "cross-site" || strings.Contains(r.Header.Get("Sec-Fetch-Dest"), "empty")
+	}
 	return strings.HasPrefix(o, "chrome-extension://") || strings.HasPrefix(o, "moz-extension://") || strings.HasPrefix(o, "safari-web-extension://")
 }
 
@@ -55,10 +60,14 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if !fromExtension(r) {
+		os.WriteFile(filepath.Join(cfg.Assets, "_Clean Crate", "extension-refused.txt"), []byte(time.Now().Format(time.RFC3339)+" "+r.Method+" "+r.URL.Path+
+			" origin="+r.Header.Get("Origin")+" site="+r.Header.Get("Sec-Fetch-Site")+" dest="+r.Header.Get("Sec-Fetch-Dest")+" mode="+r.Header.Get("Sec-Fetch-Mode")+"\n"), 0o644)
 		http.Error(w, "extensions only", http.StatusForbidden)
 		return true
 	}
-	w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+	if o := r.Header.Get("Origin"); o != "" {
+		w.Header().Set("Access-Control-Allow-Origin", o)
+	}
 	w.Header().Set("Access-Control-Allow-Headers", "content-type")
 	w.Header().Set("content-type", "application/json")
 	if r.Method == http.MethodOptions {
@@ -90,6 +99,22 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
 	if json.Unmarshal(body, &res) != nil || res.ID == "" {
 		http.Error(w, "bad result", 400)
+		return true
+	}
+	if res.Type == "heartbeat" { // what the extension did on its last run: kept in _Clean Crate/extension-log.json
+		var runLog []map[string]any
+		json.Unmarshal([]byte(res.Reason), &runLog)
+		p := filepath.Join(cfg.Assets, "_Clean Crate", "extension-log.json")
+		var all []map[string]any
+		loadJSON(p, &all)
+		all = append(runLog, all...)
+		if len(all) > 60 {
+			all = all[:60]
+		}
+		if len(runLog) > 0 {
+			saveJSON(p, all)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true
 	}
 	if res.Reason == "signed_out" {

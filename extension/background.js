@@ -78,6 +78,7 @@ async function run() {
       log.push({ at: now, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
       await fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, type: t.type, ...res }) }).catch(() => {});
     }
+    fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '__ext', type: 'heartbeat', ok: true, reason: JSON.stringify(log.slice(0, 10)) }) }).catch(() => {});
     const { history = [] } = await chrome.storage.local.get('history');
     await chrome.storage.local.set({ tries, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
   } catch (e) {

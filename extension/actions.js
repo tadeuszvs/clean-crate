@@ -7,9 +7,11 @@ async function ccAppleAdd(t) {
   const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const has = (hay, ws) => ws.every((w) => (' ' + hay + ' ').includes(' ' + w + ' '));
   const signIn = () => [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || ''));
-  const moreBtn = () => [...document.querySelectorAll('button[aria-label="more"], button[aria-label="More"]')]
-    .map((b) => ({ b, r: b.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.top < 260)
-    .sort((a, c) => c.r.right - a.r.right).map((x) => x.b)[0];
+  // The song's own "…" button lives in the song header (works even when the tab isn't drawn on screen).
+  const moreBtn = () => document.querySelector('.song-header-page .song__action-buttons button.contextual-menu__trigger, .song-header-page button[aria-label="more" i]') ||
+    [...document.querySelectorAll('button[aria-label="more"], button[aria-label="More"]')]
+      .map((b) => ({ b, r: b.getBoundingClientRect() })).filter((x) => x.r.width > 0 && x.r.top < 260)
+      .sort((a, c) => c.r.right - a.r.right).map((x) => x.b)[0];
   for (let k = 0; k < 20 && !moreBtn(); k++) await sleep(500);
   if (!moreBtn()) return { ok: false, reason: signIn() ? 'signed_out' : 'page did not load' };
   const parts = t.track.split(' - ');
