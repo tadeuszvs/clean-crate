@@ -113,7 +113,7 @@ async function sync(request, url, env, cors) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const id = 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
   if (request.method === 'GET') {
-    const stored = await env.CRATE.get(id, { cacheTtl: 30 });
+    const stored = await env.CRATE.get(id);
     return new Response(stored || '{"items":[]}', { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   }
   if (request.method === 'PUT') {
