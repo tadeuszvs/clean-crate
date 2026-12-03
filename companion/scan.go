@@ -268,6 +268,25 @@ func weeklyScan() error {
 			}
 		}
 	}
+	// 3c. deleted records keep only what sync and "already have it" checks need (store lookups are the bulk)
+	for _, i := range items {
+		if b, _ := i["deleted"].(bool); !b || str(i["kind"]) != "" || fns[str(i["id"])] != nil {
+			continue
+		}
+		heavy := false
+		for _, k := range []string{"sources", "best", "cover", "lead"} {
+			if _, ok := i[k]; ok {
+				heavy = true
+			}
+		}
+		if heavy {
+			fns[str(i["id"])] = func(m map[string]any) {
+				for _, k := range []string{"sources", "best", "cover", "lead"} {
+					delete(m, k)
+				}
+			}
+		}
+	}
 	// 4. BADQUALITY duplicates of a good/fine song in the main library
 	day := time.Now().Format("2006-01-02")
 	for _, f := range files {
