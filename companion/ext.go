@@ -17,11 +17,11 @@ import (
 )
 
 // Actions the extension handles today; the rest stay with the hourly engine until it can.
-var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport)"}
+var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport)", "playlist_add"}
 
 func byExtension(t todo) bool {
 	switch t.Type {
-	case "apple_add", "sc_like", "sc_unlike":
+	case "apple_add", "sc_like", "sc_unlike", "playlist_add":
 		return true
 	case "cart_add":
 		return t.Store == "Beatport"
@@ -93,11 +93,15 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	var res struct {
-		ID     string `json:"id"`
-		Type   string `json:"type"`
-		OK     bool   `json:"ok"`
-		Reason string `json:"reason"` // wrong_match | signed_out | owned | not_found | error text
-		Price  string `json:"price"`
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		OK       bool   `json:"ok"`
+		Created  bool   `json:"created"`
+		On       string `json:"on"`
+		Playlist string `json:"playlist"`
+		Track    string `json:"track"`
+		Reason   string `json:"reason"` // wrong_match | signed_out | owned | not_found | error text
+		Price    string `json:"price"`
 	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
 	if json.Unmarshal(body, &res) != nil || res.ID == "" {
@@ -116,6 +120,17 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		}
 		if len(runLog) > 0 {
 			saveJSON(p, all)
+		}
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		return true
+	}
+	if res.Type == "playlist_add" { // recorded in playlists.json, not in the crate
+		if res.OK && res.On != "" && res.Playlist != "" {
+			recordPlaylistAdd(res.On, res.Playlist, res.Track, res.Created)
+			mu.Lock()
+			items := currentItems
+			mu.Unlock()
+			writeTodo(items)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true

@@ -99,3 +99,98 @@ async function ccBeatportCart(t) {
   if (/log in|sign in/i.test((document.querySelector('[role="dialog"]') || {}).textContent || '')) return { ok: false, reason: 'signed_out' };
   return before === null ? { ok: true, price } : { ok: false, reason: 'cart did not change' };
 }
+
+// Add the song to one of the app's own genre playlists on Apple Music (creates it, private, if it
+// doesn't exist yet). t.playlist = "Clean Crate · UKG", t.private, t.exists (created earlier).
+async function ccApplePlaylist(t) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const moreBtn = () => document.querySelector('.song-header-page .song__action-buttons button.contextual-menu__trigger');
+  for (let k = 0; k < 20 && !moreBtn(); k++) await sleep(500);
+  if (!moreBtn()) return { ok: false, reason: [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || '')) ? 'signed_out' : 'page did not load' };
+  const parts = t.track.split(' - ');
+  const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
+  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w));
+  const page = norm(document.title);
+  if (tw.length && !tw.every((w) => (' ' + page + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
+  moreBtn().click();
+  await sleep(900);
+  const opts = [...document.querySelectorAll('.contextual-menu-item__option-text')];
+  const item = opts.find((o) => (o.textContent || '').trim() === t.playlist);
+  if (item) {
+    (item.closest('button, li, [role="menuitem"]') || item).click();
+    await sleep(1800);
+    return { ok: true };
+  }
+  if (t.exists) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return { ok: false, reason: 'not_ready' }; }
+  const np = opts.find((o) => /^\s*new playlist\s*$/i.test(o.textContent || ''));
+  if (!np) return { ok: false, reason: 'no New Playlist item' };
+  (np.closest('button, li, [role="menuitem"]') || np).click();
+  let input = null;
+  for (let k = 0; k < 10 && !(input = document.querySelector('input.playlist-title')); k++) await sleep(300);
+  if (!input) return { ok: false, reason: 'no playlist form' };
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  input.focus(); set.call(input, t.playlist); input.dispatchEvent(new Event('input', { bubbles: true }));
+  const pub = document.querySelector('input.public-checkbox');
+  if (pub && pub.checked === !!t.private) pub.click();          // private → "Show on My Profile" off
+  await sleep(400);
+  const create = [...document.querySelectorAll('button[type="submit"]')].find((b) => /create/i.test(b.textContent || ''));
+  if (!create || create.disabled) return { ok: false, reason: 'create disabled' };
+  create.click();
+  await sleep(2500);
+  return document.querySelector('input.playlist-title') ? { ok: false, reason: 'create did not finish' } : { ok: true, created: true };
+}
+
+// Same on SoundCloud: the track page's "Add to playlist" box (classic modal in the top page).
+async function ccScPlaylist(t) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const docs = () => [document, ...[...document.querySelectorAll('iframe')].map((f) => { try { return f.contentDocument; } catch (e) { return null; } }).filter(Boolean)];
+  const addBtn = () => {
+    for (const d of docs()) {
+      const b = [...d.querySelectorAll('button[aria-label="Add to playlist"], button.sc-button-addtoset')].find((x) => x.getBoundingClientRect().width || d !== document);
+      if (b) return b;
+    }
+    return null;
+  };
+  for (let k = 0; k < 24 && !addBtn(); k++) await sleep(500);
+  if (!addBtn()) return { ok: false, reason: 'no Add to playlist button' };
+  const parts = t.track.split(' - ');
+  const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
+  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w)).slice(0, 4);
+  const heading = norm(document.title);
+  if (tw.length && !tw.every((w) => (' ' + heading + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
+  addBtn().click();
+  let filter = null;
+  for (let k = 0; k < 16 && !(filter = [...document.querySelectorAll('input')].find((x) => /filter playlists/i.test(x.placeholder || ''))); k++) await sleep(500);
+  if (!filter) return { ok: false, reason: 'no playlist box' };
+  const close = () => { const c = document.querySelector('.modal__closeButton, button[title="Close"]'); if (c) c.click(); };
+  const rowFor = () => [...document.querySelectorAll('a')].filter((a) => (a.textContent || '').trim() === t.playlist)
+    .map((a) => { let p = a; for (let k = 0; k < 6 && p; k++) { p = p.parentElement; const b = p && [...p.querySelectorAll('button')].find((x) => /add to playlist|added/i.test(x.textContent || '')); if (b) return b; } return null; }).find(Boolean);
+  for (let k = 0; k < 6 && !rowFor(); k++) await sleep(500);
+  const b = rowFor();
+  if (b) {
+    if (!/added/i.test(b.textContent || '')) { b.click(); await sleep(1800); }
+    const ok = /added/i.test(b.textContent || '') || b.classList.contains('sc-button-selected');
+    close();
+    return ok ? { ok: true } : { ok: false, reason: 'add did not stick' };
+  }
+  const tab = [...document.querySelectorAll('a.tabs__tab, a, button')].find((a) => /^\s*create a playlist\s*$/i.test(a.textContent || ''));
+  if (!tab) { close(); return { ok: false, reason: 'no Create tab' }; }
+  tab.click();
+  await sleep(1000);
+  const save = document.querySelector('button.createPlaylist__saveButton');
+  const panel = save && (save.closest('form') || save.parentElement.parentElement.parentElement);
+  const input = panel && [...panel.querySelectorAll('input[type="text"]')].find((x) => x.getBoundingClientRect().width);
+  if (!save || !input) { close(); return { ok: false, reason: 'no create form' }; }
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  input.focus(); set.call(input, t.playlist); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true }));
+  const want = t.private ? /private/i : /public/i;
+  const lab = [...panel.querySelectorAll('label.sc-radio, label')].find((l) => want.test((l.textContent || '').trim()) && l.querySelector('input[type="radio"]'));
+  if (lab && !lab.querySelector('input').checked) lab.click();
+  await sleep(500);
+  save.click();
+  await sleep(3000);
+  close();
+  return { ok: true, created: true };
+}

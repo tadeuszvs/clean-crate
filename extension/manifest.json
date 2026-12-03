@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Clean Crate",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Keeps your music libraries in step with Clean Crate: Apple Music library, SoundCloud likes and store carts, in your own signed-in browser.",
   "permissions": ["alarms", "tabs", "scripting", "storage"],
   "host_permissions": [

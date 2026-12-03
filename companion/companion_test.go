@@ -174,7 +174,7 @@ func TestTodo(t *testing.T) {
 		{"id": "__prefs", "kind": "prefs", "deleted": true, "prefs": map[string]any{"playlists": true}},
 		{"id": "a", "q": "A - Add Me", "save": map[string]any{"apple": "https://music.apple.com/us/song/1"}, "genre": "uk garage"},
 		{"id": "b", "q": "B - Like Me", "save": map[string]any{"sc": "https://soundcloud.com/b/like"}},
-		{"id": "c", "q": "C - Unlike", "unlike": true, "unlikeUrl": "https://soundcloud.com/c/x", "saved": map[string]any{"apple": 1.0}, "genre": "house"},
+		{"id": "c", "q": "C - Unlike", "unlike": true, "unlikeUrl": "https://soundcloud.com/c/x", "saved": map[string]any{"apple": 1.0}, "save": map[string]any{"apple": "https://music.apple.com/us/song/9"}, "genre": "house"},
 		{"id": "d", "q": "D - Not Yet", "unlike": true, "unlikeUrl": "https://soundcloud.com/d/x", "save": map[string]any{"apple": "u"}},
 		{"id": "e", "q": "Done - Already", "saved": map[string]any{"apple": 1.0}, "genre": "ukg"},
 		{"id": "f", "q": "F - Cart", "cart": map[string]any{"status": "queued", "store": "Beatport", "url": "https://bp/x"}},

@@ -11,19 +11,22 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
 type todo struct {
-	Type  string `json:"type"` // apple_add | apple_search | sc_like | sc_unlike | cart_add | collect | free_download | playlist_add
-	ID    string `json:"id"`
-	Track string `json:"track"`
-	URL   string `json:"url,omitempty"`
-	Store string `json:"store,omitempty"`
-	List  string `json:"playlist,omitempty"` // playlist_add: "Clean Crate · UKG"
-	On    string `json:"on,omitempty"`       // playlist_add: apple | sc
-	Note  string `json:"note,omitempty"`
-	By    string `json:"by,omitempty"` // "extension" while the browser extension is active: the engine skips it
+	Type    string `json:"type"` // apple_add | apple_search | sc_like | sc_unlike | cart_add | collect | free_download | playlist_add
+	ID      string `json:"id"`
+	Track   string `json:"track"`
+	URL     string `json:"url,omitempty"`
+	Store   string `json:"store,omitempty"`
+	List    string `json:"playlist,omitempty"` // playlist_add: "Clean Crate · UKG"
+	On      string `json:"on,omitempty"`       // playlist_add: apple | sc
+	Note    string `json:"note,omitempty"`
+	By      string `json:"by,omitempty"` // "extension" while the browser extension is active: the engine skips it
+	Private bool   `json:"private,omitempty"`
+	Exists  bool   `json:"exists,omitempty"` // playlist_add: the playlist was created already
 }
 
 var playlistGenre = []struct{ re, name string }{
@@ -69,7 +72,7 @@ func set(v any) bool                                { return v != nil && str(v) 
 func buildTodo(items []map[string]any) []todo {
 	var out []todo
 	P := prefsOf(items)
-	inPlaylists := loadPlaylists()
+	inPlaylists, createdPlaylists := loadPlaylists()
 	now := time.Now().UnixMilli()
 	week := int64(7 * 24 * time.Hour / time.Millisecond)
 	for _, i := range items {
@@ -140,7 +143,14 @@ func buildTodo(items []map[string]any) []todo {
 				on = "sc"
 			}
 			if pl := playlistFor(i); on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] {
-				out = append(out, todo{Type: "playlist_add", ID: id, Track: q, List: pl, On: on})
+				u := songURL(i, on)
+				if u == "" && on == "apple" {
+					u, _ = appleLookupURL(q) // looked up in the background; listed once found
+				}
+				if u != "" {
+					out = append(out, todo{Type: "playlist_add", ID: id, Track: q, List: pl, On: on, URL: u,
+						Private: P["privatePlaylists"] != false, Exists: createdPlaylists[on+"|"+pl]})
+				}
 			}
 		}
 	}
@@ -150,11 +160,20 @@ func buildTodo(items []map[string]any) []todo {
 }
 
 // loadPlaylists: which songs are already in each Clean Crate playlist (playlists.json, kept by whoever clicks).
-func loadPlaylists() map[string]bool {
-	have := map[string]bool{}
+func loadPlaylists() (map[string]bool, map[string]bool) {
+	have, created := map[string]bool{}, map[string]bool{}
 	var pj map[string]any
 	if loadJSON(filepath.Join(cfg.Assets, "_Clean Crate", "playlists.json"), &pj) != nil {
-		return have
+		return have, created
+	}
+	if c, ok := pj["created"].(map[string]any); ok {
+		for on, lists := range c {
+			if m, ok := lists.(map[string]any); ok {
+				for name := range m {
+					created[on+"|"+name] = true
+				}
+			}
+		}
 	}
 	for _, on := range []string{"apple", "sc"} {
 		lists, _ := pj[on].(map[string]any)
@@ -166,10 +185,51 @@ func loadPlaylists() map[string]bool {
 			arr, _ := songs.([]any)
 			for _, s := range arr {
 				have[on+"|"+full+"|"+normText(str(s))] = true
+				created[on+"|"+full] = true
 			}
 		}
 	}
-	return have
+	return have, created
+}
+
+var playlistsMu sync.Mutex
+
+// recordPlaylistAdd notes a song added to one of the app's playlists in playlists.json.
+func recordPlaylistAdd(on, list, track string, created bool) {
+	playlistsMu.Lock()
+	defer playlistsMu.Unlock()
+	p := filepath.Join(cfg.Assets, "_Clean Crate", "playlists.json")
+	var pj map[string]any
+	loadJSON(p, &pj)
+	if pj == nil {
+		pj = map[string]any{}
+	}
+	plat, _ := pj[on].(map[string]any)
+	if plat == nil {
+		plat = map[string]any{}
+		pj[on] = plat
+	}
+	songs, _ := plat[list].([]any)
+	for _, s := range songs {
+		if normText(str(s)) == normText(track) {
+			return
+		}
+	}
+	plat[list] = append([]any{track}, songs...) // newest first
+	if created {
+		c, _ := pj["created"].(map[string]any)
+		if c == nil {
+			c = map[string]any{}
+			pj["created"] = c
+		}
+		m, _ := c[on].(map[string]any)
+		if m == nil {
+			m = map[string]any{}
+			c[on] = m
+		}
+		m[list] = time.Now().Format(time.RFC3339)
+	}
+	saveJSON(p, pj)
 }
 
 var lastTodo string
@@ -205,4 +265,33 @@ func writeTodo(items []map[string]any) int {
 		}
 	}
 	return len(t)
+}
+
+// songURL: the song's own page on that platform (Apple Music song page / SoundCloud track page).
+func songURL(i map[string]any, on string) string {
+	save := sub(i, "save")
+	var cands []string
+	if save != nil {
+		cands = append(cands, str(save[on]))
+	}
+	if srcs, ok := i["sources"].([]any); ok {
+		for _, s := range srcs {
+			m, _ := s.(map[string]any)
+			st := strings.ToLower(str(m["store"]))
+			if (on == "apple" && (strings.Contains(st, "apple") || strings.Contains(st, "itunes"))) || (on == "sc" && strings.Contains(st, "soundcloud")) {
+				cands = append(cands, str(m["url"]))
+			}
+		}
+	}
+	if on == "sc" {
+		cands = append(cands, str(i["soundcloud"]), str(i["url"]), str(i["pushUrl"]), str(i["unlikeUrl"]))
+	} else {
+		cands = append(cands, str(i["appleUrl"]), str(i["url"]))
+	}
+	for _, c := range cands {
+		if (on == "apple" && strings.Contains(c, "music.apple.com/")) || (on == "sc" && mustRe(`^https://(www\.)?soundcloud\.com/[^/]+/[^/?#]+`).MatchString(c)) {
+			return c
+		}
+	}
+	return ""
 }

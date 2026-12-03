@@ -2,10 +2,10 @@
 // actions are out of step, do them in background tabs of this (signed-in) browser, report results.
 importScripts('actions.js');
 const API = 'http://127.0.0.1:47823';
-const PER_RUN = 8;
+const PER_RUN = 10;
 
 // A new version gets a clean slate: things that failed under the old version are retried right away.
-chrome.runtime.onInstalled.addListener(async () => { await chrome.storage.local.remove('tries'); chrome.alarms.create('tick', { periodInMinutes: 1 }); run(); });
+chrome.runtime.onInstalled.addListener(async () => { await chrome.storage.local.remove('tries'); await chrome.storage.local.remove('waitPl'); chrome.alarms.create('tick', { periodInMinutes: 1 }); run(); });
 chrome.runtime.onStartup.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 1 }));
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') run(); });
 chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m === 'run') { run().then(() => reply(true)); return true; } });
@@ -15,6 +15,8 @@ const plan = {
   sc_like: { wait: 3000, func: ccSoundCloud, args: (t) => [t, true] },
   sc_unlike: { wait: 3000, func: ccSoundCloud, args: (t) => [t, false] },
   cart_add: { wait: 3000, func: ccBeatportCart, args: (t) => [t] },
+  playlist_add_apple: { wait: 3500, func: ccApplePlaylist, args: (t) => [t], window: true },
+  playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
 };
 
 function openTab(url) {
@@ -63,7 +65,7 @@ function openWindow(url) {
 }
 
 async function doActionInner(t, ref) {
-  const p = plan[t.type];
+  const p = plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : t.type];
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
   try {
@@ -103,26 +105,36 @@ async function run() {
     const data = await r.json();
     if (selfUpdate(data)) return;
     const { todo = [] } = data;
-    const { tries = {} } = await chrome.storage.local.get('tries');
+    const { tries = {}, made = {}, waitPl = {} } = await chrome.storage.local.get(['tries', 'made', 'waitPl']);
     const now = Date.now(), blocked = new Set();
     let n = 0;
     for (const t of todo) {
       if (n >= PER_RUN) break;
-      const site = t.type === 'apple_add' ? 'apple' : t.type === 'cart_add' ? 'beatport' : 'soundcloud';
+      const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? 'beatport' : 'soundcloud';
       if (blocked.has(site)) continue;
       const key = t.type + '|' + t.id, tr = tries[key] || { n: 0, at: 0 };
       if (tr.n >= 3 && now - tr.at < 6 * 3600e3) continue;     // keeps failing: wait 6 hours
+      if (t.type === 'playlist_add') {
+        const pk = t.on + '|' + t.playlist;
+        if (made[pk]) t.exists = true;                                   // never create the same playlist twice
+        if (waitPl[pk] && now - waitPl[pk] < 10 * 60e3) continue;        // Apple hasn't listed it yet: wait
+      }
       const res = await doAction(t);
+      if (t.type === 'playlist_add') {
+        const pk = t.on + '|' + t.playlist;
+        if (res.created) made[pk] = now;
+        if (res.reason === 'not_ready') waitPl[pk] = now; else delete waitPl[pk];
+      }
       n++;
-      if (res.ok || ['wrong_match', 'owned', 'not_found'].includes(res.reason)) delete tries[key];
+      if (res.ok || ['wrong_match', 'owned', 'not_found', 'not_ready'].includes(res.reason)) delete tries[key];
       else tries[key] = { n: tr.n + 1, at: now };
       if (res.reason === 'signed_out') blocked.add(site);
       log.push({ at: now, v: chrome.runtime.getManifest().version, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
-      await fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, type: t.type, ...res }) }).catch(() => {});
+      await fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, type: t.type, on: t.on, playlist: t.playlist, track: t.track, ...res }) }).catch(() => {});
     }
     fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '__ext', type: 'heartbeat', ok: true, reason: JSON.stringify(log.slice(0, 10)) }) }).catch(() => {});
     const { history = [] } = await chrome.storage.local.get('history');
-    await chrome.storage.local.set({ tries, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
+    await chrome.storage.local.set({ tries, made, waitPl, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
   } catch (e) {
     await chrome.storage.local.set({ last: { at: Date.now(), error: /fetch/i.test(String(e)) ? 'The Clean Crate Companion isn’t running on this computer.' : String(e) } });
   } finally {

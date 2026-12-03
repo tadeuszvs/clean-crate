@@ -1,4 +1,4 @@
-const label = { apple_add: 'Added to Apple Music', sc_like: 'Liked on SoundCloud', sc_unlike: 'Removed SoundCloud like', cart_add: 'Added to Beatport cart' };
+const label = { apple_add: 'Added to Apple Music', sc_like: 'Liked on SoundCloud', sc_unlike: 'Removed SoundCloud like', cart_add: 'Added to Beatport cart', playlist_add: 'Added to playlist' };
 async function draw() {
   const { last, history = [] } = await chrome.storage.local.get(['last', 'history']);
   const s = document.getElementById('state');

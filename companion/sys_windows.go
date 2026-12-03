@@ -49,10 +49,6 @@ func recycle(path string) error {
 	return nil
 }
 
-type errString string
-
-func (e errString) Error() string { return string(e) }
-
 func notify(msg string) {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	box := user32.NewProc("MessageBoxW")

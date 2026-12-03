@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.6"
+const version = "companion-1.8"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -101,6 +101,7 @@ func main() {
 	lastCrate := time.Time{}
 	for {
 		checkUpdate()
+		resolveAppleQueue(15)
 		force := time.Since(lastCrate) > 3*time.Minute
 		if tick(force) || force {
 			lastCrate = time.Now()
