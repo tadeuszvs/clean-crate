@@ -113,7 +113,7 @@ async function sync(request, url, env, cors) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const id = 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
   if (request.method === 'GET') {
-    const stored = await env.CRATE.get(id);
+    const stored = await env.CRATE.get(id, { cacheTtl: 30 });
     return new Response(stored || '{"items":[]}', { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   }
   if (request.method === 'PUT') {
@@ -122,7 +122,7 @@ async function sync(request, url, env, cors) {
     let data;
     try { data = JSON.parse(body); } catch (e) { return json({ error: 'Not JSON' }, 400, cors); }
     if (!data || !Array.isArray(data.items)) return json({ error: 'Expected {items: [...]}' }, 400, cors);
-    await env.CRATE.put(id, JSON.stringify({ items: data.items, savedAt: new Date().toISOString() }));
+    const prev = await kvJson(env, id, { items: [] }); const byId = new Map((Array.isArray(prev.items) ? prev.items : []).filter(i => i && i.id).map(i => [i.id, i])); for (const it of data.items) { if (!it || !it.id) continue; const cur = byId.get(it.id); if (!cur || (it.updatedAt || 0) >= (cur.updatedAt || 0)) byId.set(it.id, it); } await env.CRATE.put(id, JSON.stringify({ items: [...byId.values()], savedAt: new Date().toISOString() })); // merge per song: an older copy can never undo a newer change
     return json({ ok: true }, 200, cors);
   }
   return json({ error: 'Use GET or PUT' }, 405, cors);
