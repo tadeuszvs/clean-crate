@@ -33,6 +33,9 @@ var scanMu sync.Mutex
 func scanDue() bool {
 	var s map[string]any
 	loadJSON(filepath.Join(cfg.Assets, "_Clean Crate", "engine-state.json"), &s)
+	if tr, err := time.Parse(time.RFC3339, str(s["lastScanTry"])); err == nil && time.Since(tr) < time.Hour {
+		return false // a failed attempt: wait an hour before trying again
+	}
 	t, err := time.Parse(time.RFC3339, str(s["lastLibraryCheck"]))
 	return err != nil || time.Since(t) > 7*24*time.Hour
 }
@@ -45,6 +48,14 @@ func startWeeklyScan() {
 		defer scanMu.Unlock()
 		if err := weeklyScan(); err != nil {
 			log.Println("weekly scan:", err)
+			p := filepath.Join(cfg.Assets, "_Clean Crate", "engine-state.json")
+			var s map[string]any
+			loadJSON(p, &s)
+			if s == nil {
+				s = map[string]any{}
+			}
+			s["lastScanTry"], s["lastScanError"] = time.Now().Format(time.RFC3339), err.Error()
+			saveJSON(p, s)
 		}
 	}()
 }

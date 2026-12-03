@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.16"
+const version = "companion-1.17"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -175,9 +175,10 @@ func putCrate(doc map[string]any) error {
 	if err != nil {
 		return err
 	}
-	r.Body.Close()
+	defer r.Body.Close()
 	if r.StatusCode >= 300 {
-		return fmt.Errorf("crate save %d", r.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(r.Body, 300))
+		return fmt.Errorf("crate save %d (%d bytes): %s", r.StatusCode, len(body), strings.TrimSpace(string(msg)))
 	}
 	return nil
 }
@@ -232,9 +233,10 @@ func saveCrate(patches map[string]map[string]any) error {
 	if err != nil {
 		return err
 	}
-	r.Body.Close()
+	defer r.Body.Close()
 	if r.StatusCode >= 300 {
-		return fmt.Errorf("crate save %d", r.StatusCode)
+		msg, _ := io.ReadAll(io.LimitReader(r.Body, 300))
+		return fmt.Errorf("crate save %d (%d bytes): %s", r.StatusCode, len(body), strings.TrimSpace(string(msg)))
 	}
 	return nil
 }
