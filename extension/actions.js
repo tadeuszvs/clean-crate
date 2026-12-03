@@ -199,3 +199,47 @@ async function ccScPlaylist(t) {
   close();
   return { ok: true, created: true };
 }
+
+// Bandcamp: "Buy Digital Track" → minimum price → "Add to cart". NEVER "Check out now".
+// The mailing-list box stays unticked (no personal info shared).
+async function ccBandcampCart(t) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const buyBtn = () => [...document.querySelectorAll('button.buy-link, button.download-link')].find((b) => /buy digital track/i.test(b.textContent || '')) ||
+    [...document.querySelectorAll('button.buy-link, button.download-link')].find((b) => /^\s*digital track\s*$/i.test(b.textContent || ''));
+  for (let k = 0; k < 16 && !buyBtn(); k++) await sleep(500);
+  const parts = t.track.split(' - ');
+  const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
+  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix'].includes(w));
+  const page = norm(document.title + ' ' + ((document.querySelector('h2.trackTitle') || {}).textContent || ''));
+  if (tw.length && !tw.every((w) => (' ' + page + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
+  if (!buyBtn()) {
+    if ([...document.querySelectorAll('button')].some((b) => /free download/i.test(b.textContent || ''))) return { ok: false, reason: 'free' };
+    return { ok: false, reason: 'not_found' };
+  }
+  buyBtn().click();
+  let dlg = null;
+  for (let k = 0; k < 10 && !(dlg = [...document.querySelectorAll('.ui-dialog')].find((d) => d.offsetParent)); k++) await sleep(400);
+  if (!dlg) return { ok: false, reason: 'no purchase box' };
+  const text = dlg.innerText || '';
+  const min = /\(\s*([^\d\s(]*)\s*([\d.,]+)\s*(?:[A-Z]{3})?\s*or more\)/i.exec(text) || /([^\d\s]?)([\d.,]+)\s*(?:[A-Z]{3})?\s*or more/i.exec(text);
+  const price = dlg.querySelector('#userPrice');
+  let entered = '';
+  if (price) {
+    const amount = min ? min[2].replace(',', '.') : '';
+    if (!amount || +amount === 0) { const c = [...dlg.querySelectorAll('button, a')].find((b) => /close/i.test((b.textContent || '') + (b.title || ''))); if (c) c.click(); return { ok: false, reason: 'free' }; }
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    price.focus(); set.call(price, amount); price.dispatchEvent(new Event('input', { bubbles: true })); price.dispatchEvent(new Event('keyup', { bubbles: true })); price.dispatchEvent(new Event('change', { bubbles: true }));
+    entered = (min[1] || '') + amount;
+  }
+  const notify = dlg.querySelector('#notify-me');
+  if (notify && notify.checked) notify.click();
+  await sleep(400);
+  const add = [...dlg.querySelectorAll('button')].find((b) => /^\s*add to cart\s*$/i.test(b.textContent || ''));
+  if (!add) return { ok: false, reason: 'no Add to cart button' };
+  add.click();
+  await sleep(2500);
+  const cartText = norm(((document.querySelector('#sidecart, .sidecart, #sidecartReveal') || {}).innerText) || '');
+  const inCart = tw.length && tw.every((w) => (' ' + cartText + ' ').includes(' ' + w + ' '));
+  return inCart || !document.querySelector('.ui-dialog #userPrice:not([style*="none"])') ? { ok: true, price: entered } : { ok: false, reason: 'cart did not change' };
+}

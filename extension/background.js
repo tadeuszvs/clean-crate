@@ -15,6 +15,7 @@ const plan = {
   sc_like: { wait: 3000, func: ccSoundCloud, args: (t) => [t, true] },
   sc_unlike: { wait: 3000, func: ccSoundCloud, args: (t) => [t, false] },
   cart_add: { wait: 3000, func: ccBeatportCart, args: (t) => [t] },
+  cart_add_bandcamp: { wait: 3000, func: ccBandcampCart, args: (t) => [t] },
   playlist_add_apple: { wait: 3500, func: ccApplePlaylist, args: (t) => [t], window: true },
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
 };
@@ -65,7 +66,7 @@ function openWindow(url) {
 }
 
 async function doActionInner(t, ref) {
-  const p = plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : t.type];
+  const p = plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type];
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
   try {
@@ -110,7 +111,7 @@ async function run() {
     let n = 0;
     for (const t of todo) {
       if (n >= PER_RUN) break;
-      const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? 'beatport' : 'soundcloud';
+      const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? (t.store || 'store').toLowerCase() : 'soundcloud';
       if (blocked.has(site)) continue;
       const key = t.type + '|' + t.id, tr = tries[key] || { n: 0, at: 0 };
       if (tr.n >= 3 && now - tr.at < 6 * 3600e3) continue;     // keeps failing: wait 6 hours
@@ -126,7 +127,7 @@ async function run() {
         if (res.reason === 'not_ready') waitPl[pk] = now; else delete waitPl[pk];
       }
       n++;
-      if (res.ok || ['wrong_match', 'owned', 'not_found', 'not_ready'].includes(res.reason)) delete tries[key];
+      if (res.ok || ['wrong_match', 'owned', 'not_found', 'not_ready', 'free'].includes(res.reason)) delete tries[key];
       else tries[key] = { n: tr.n + 1, at: now };
       if (res.reason === 'signed_out') blocked.add(site);
       log.push({ at: now, v: chrome.runtime.getManifest().version, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });

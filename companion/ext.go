@@ -17,14 +17,14 @@ import (
 )
 
 // Actions the extension handles today; the rest stay with the hourly engine until it can.
-var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport)", "playlist_add"}
+var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add"}
 
 func byExtension(t todo) bool {
 	switch t.Type {
 	case "apple_add", "sc_like", "sc_unlike", "playlist_add":
 		return true
 	case "cart_add":
-		return t.Store == "Beatport"
+		return t.Store == "Beatport" || t.Store == "Bandcamp"
 	}
 	return false
 }
@@ -245,6 +245,8 @@ func resultPatch(typ string, ok bool, reason, price string) func(map[string]any)
 				}
 			case reason == "owned":
 				c["status"] = "paid"
+			case reason == "free":
+				c["status"], c["note"] = "failed", "It's a free download on Bandcamp — no need to buy"
 			case reason == "wrong_match" || reason == "not_found":
 				c["status"], c["note"] = "failed", map[string]string{"wrong_match": "Store page isn't this exact track", "not_found": "Not sold as a single track"}[reason]
 			default:
