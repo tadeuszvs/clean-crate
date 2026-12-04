@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -36,7 +37,10 @@ type libSnap struct {
 	Songs []libSong `json:"songs"`
 }
 
-const snapV = 2
+const snapV = 3
+
+// "[FREE DL]", "(FREE DOWNLOAD)", "*FREE DL*" and similar tags on SoundCloud titles
+var freeTag = regexp.MustCompile(`(?i)[\[\(\*]*\s*free\s*(dl|d/l|download)\s*[\]\)\*]*`)
 
 func snapPath(which string) string { return filepath.Join(dataDir, "library-"+which+".json") }
 
@@ -134,7 +138,7 @@ func buildMirror(items []map[string]any) map[string]any {
 	scKeys := map[string]libSong{}
 	if useSC {
 		for _, s := range scl.Songs {
-			a, t := s.A, s.T
+			a, t := s.A, freeTag.ReplaceAllString(s.T, " ")
 			if i := strings.Index(t, " - "); i > 0 { // SoundCloud titles often carry "Artist - Title"
 				a, t = t[:i], t[i+3:]
 			}

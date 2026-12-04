@@ -303,7 +303,8 @@ async function ccReadScLikes() {
   while (Date.now() - t0 < 170e3 && still < 25) {
     const before = seen.size;
     document.querySelectorAll('.badgeList__item, .soundList__item').forEach((li) => {
-      const a = li.querySelector('a.playableTile__mainHeading, .playableTile__mainHeading a, a.soundTitle__title, a[href]');
+      // the track's title link: a link to /user/track that has text (the artwork link has none)
+      const a = [...li.querySelectorAll('a[href]')].find((x) => /^\/[^/]+\/[^/]+/.test(x.getAttribute('href') || '') && (x.innerText || '').trim());
       const u = li.querySelector('.playableTile__usernameHeading, .playableTile__username, .soundTitle__username');
       const h = a && a.getAttribute('href');
       if (h && !seen.has(h)) seen.set(h, { t: (a.innerText || '').trim(), a: ((u && u.innerText) || '').trim(), u: 'https://soundcloud.com' + h.split('?')[0] });
