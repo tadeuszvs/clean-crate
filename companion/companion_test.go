@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -563,5 +564,53 @@ func TestLibraryMirror(t *testing.T) {
 	}
 	if gets != 2 || adds != 1 || unlikes != 1 {
 		t.Fatalf("approved actions get %d add %d unlike %d", gets, adds, unlikes)
+	}
+}
+
+func TestSetupPairing(t *testing.T) {
+	root := t.TempDir()
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("code") == "ABC-123" {
+			json.NewEncoder(w).Encode(map[string]string{"key": "kkkkkkkkkkkkkkkkkkkkkkkkkk"})
+			return
+		}
+		w.WriteHeader(404)
+		json.NewEncoder(w).Encode(map[string]string{"error": "That code is wrong or has expired."})
+	}))
+	defer srv.Close()
+	helperURL = srv.URL
+	cfg = Config{}
+	setupDone = make(chan struct{})
+	post := func(code string) string {
+		f := url.Values{"code": {code}, "assets": {filepath.Join(root, "DJ")}, "bad": {filepath.Join(root, "DJ low")}, "dl": {root}}
+		req := httptest.NewRequest("POST", "/setup", strings.NewReader(f.Encode()))
+		req.Header.Set("content-type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		setupHandler(w, req)
+		return w.Body.String()
+	}
+	if b := post("XYZ-999"); !strings.Contains(b, "wrong or has expired") || cfg.SyncURL != "" {
+		t.Fatal("bad code accepted")
+	}
+	if b := post("ABC-123"); !strings.Contains(b, "Connected") {
+		t.Fatal("good code refused")
+	}
+	select {
+	case <-setupDone:
+	default:
+		t.Fatal("setup not signalled")
+	}
+	if !strings.HasSuffix(cfg.SyncURL, "/sync?key=kkkkkkkkkkkkkkkkkkkkkkkkkk") || cfg.Assets != filepath.Join(root, "DJ") {
+		t.Fatalf("config %+v", cfg)
+	}
+	if _, err := os.Stat(filepath.Join(root, "DJ low")); err != nil {
+		t.Fatal("folders not created")
+	}
+	var saved Config
+	loadJSON(filepath.Join(dataDir, "config.json"), &saved)
+	if saved.SyncURL != cfg.SyncURL {
+		t.Fatal("config not saved")
 	}
 }

@@ -80,11 +80,7 @@ func installIfNeeded() bool {
 	if u, err := pairFrom(src); err == nil {
 		c.SyncURL = u
 	}
-	if c.SyncURL == "" {
-		notify("Clean Crate Companion needs pair.txt (your Clean Crate sync link) in the same folder. Add it and open the app again.")
-		return true
-	}
-	if c.Assets == "" {
+	if c.Assets == "" && c.SyncURL != "" { // paired with pair.txt (the original setup): his Rekordbox folders
 		c.Assets = filepath.Join(home, "Music", "Rekordbox Assets")
 		c.Bad = filepath.Join(home, "Music", "Rekordbox Assets BADQUALITY")
 		c.Downloads = filepath.Join(home, "Downloads")
@@ -116,7 +112,10 @@ func installIfNeeded() bool {
 	if len(os.Args) > 1 && os.Args[1] == "--update" {
 		return true // silent self-update
 	}
-	notify("Clean Crate Companion is installed and running in the background.\n\nIt starts with Windows and files crate tracks you download (purchases and free downloads) into Rekordbox Assets.")
+	if c.SyncURL == "" {
+		return true // the running copy opens the setup page in the browser
+	}
+	notify("Clean Crate Companion is installed and running in the background.\n\nIt starts with Windows and files crate tracks you download (purchases and free downloads) into your DJ folder.")
 	return true
 }
 
@@ -139,4 +138,8 @@ func checkUpdate() {
 	if err := exec.Command(src, "--update").Start(); err == nil {
 		log.Println("updating from", src)
 	}
+}
+
+func openBrowser(u string) {
+	hidden(exec.Command("rundll32", "url.dll,FileProtocolHandler", u)).Start()
 }

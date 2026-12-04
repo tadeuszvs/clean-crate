@@ -381,6 +381,21 @@
     $('mir-apple').addEventListener('change', function () { var mp = Object.assign({}, prefs().mirror || {}); mp.apple = this.checked; setPrefs({ mirror: mp }); renderMirror(); });
     $('mir-sc').addEventListener('change', function () { var mp = Object.assign({}, prefs().mirror || {}); mp.sc = this.checked; setPrefs({ mirror: mp }); renderMirror(); });
   }
+  /* ---------- set up a computer: pairing code ---------- */
+  if ($('setup-card')) {
+    $('setup-code-btn').addEventListener('click', function () {
+      if (remote.mode !== 'kv' || !remote.key) { $('setup-status').textContent = 'Turn on sync first (Connect your phone or another device → Turn on sync), then get a code.'; return; }
+      $('setup-status').textContent = 'Getting a code…';
+      fetch(Core.HELPER + 'pair/new?key=' + encodeURIComponent(remote.key), { method: 'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.code) throw new Error(j.error || 'no code');
+          $('setup-code').textContent = j.code; $('setup-code').hidden = false;
+          $('setup-status').textContent = 'Type this on your computer\u2019s setup page. It works once, for 15 minutes.';
+        })
+        .catch(function (e) { $('setup-status').textContent = 'Couldn\u2019t get a code: ' + e.message; });
+    });
+  }
   function libSave(patch) { setPrefs(patch); $('lib-saved').textContent = 'Saved. Applies within the hour.'; renderLibraries(); }
   if ($('lib-card')) {
     $('lib-keep-apple').addEventListener('change', function () { var k = prefs().keep; k.apple = this.checked; libSave({ keep: k }); });

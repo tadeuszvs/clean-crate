@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 )
 
 func appDataDir() string {
@@ -30,3 +31,11 @@ func recycle(path string) error {
 }
 
 func checkUpdate() {}
+
+func openBrowser(u string) {
+	if runtime.GOOS == "darwin" {
+		exec.Command("open", u).Start()
+		return
+	}
+	exec.Command("xdg-open", u).Start()
+}

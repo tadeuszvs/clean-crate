@@ -28,6 +28,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
     const url = new URL(request.url);
     if (url.pathname === '/sync') return sync(request, url, env, cors);
+    if (url.pathname === '/pair/new' || url.pathname === '/pair/claim') return pair(request, url, env, cors);
     if (url.pathname === '/suggest') return suggest(url, ctx, cors);
     if (url.pathname.startsWith('/auto') || url.pathname.startsWith('/dig')) return autoRoute(request, url, env, cors);
     const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
@@ -67,7 +68,7 @@ export default {
     return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Cache': 'miss' } });
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runAuto(env, { budget: 40 }));
+    ctx.waitUntil(runAllCrates(env));
   }
 };
 
@@ -126,6 +127,30 @@ async function sync(request, url, env, cors) {
     return json({ ok: true }, 200, cors);
   }
   return json({ error: 'Use GET or PUT' }, 405, cors);
+}
+
+/* ---------------- pairing a computer: a short code instead of a long private link ---------------- */
+const PAIR_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+async function pair(request, url, env, cors) {
+  if (!env.CRATE) return json({ error: 'Storage is not set up' }, 503, cors);
+  const nc = { ...cors, 'Cache-Control': 'no-store' };
+  if (url.pathname === '/pair/new' && request.method === 'POST') {
+    const key = url.searchParams.get('key') || '';
+    if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
+    const b = new Uint8Array(6); crypto.getRandomValues(b);
+    const code = [...b].map(x => PAIR_ABC[x % PAIR_ABC.length]).join('');
+    await env.CRATE.put('pair:' + code, JSON.stringify({ key, at: Date.now() }), { expirationTtl: 900 });
+    return json({ code: code.slice(0, 3) + '-' + code.slice(3), expiresIn: 900 }, 200, nc);
+  }
+  if (url.pathname === '/pair/claim') {
+    const code = (url.searchParams.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) return json({ error: 'That code should be 6 letters and numbers' }, 400, nc);
+    const v = await kvJson(env, 'pair:' + code, null);
+    if (!v || Date.now() - v.at > 900e3) return json({ error: 'That code is wrong or has expired. Get a new one in the app.' }, 404, nc);
+    await env.CRATE.delete('pair:' + code);
+    return json({ key: v.key }, 200, nc);
+  }
+  return json({ error: 'Use POST /pair/new or GET /pair/claim' }, 405, nc);
 }
 
 /* ---------------- helpers ---------------- */
@@ -524,6 +549,21 @@ function digWeek(now) {
 }
 function inBuildWindow(now) { const p = pacific(now); return (p.dow === 6 && p.hour >= 18) || p.dow === 0; }
 
+/* ---------- one automation space per crate ----------
+ * The first crate set up (Tadeusz's) keeps the original keys (auto:config, dig:current, …). Every other
+ * crate gets its own copy of those keys under u:<crate hash>:, so each user has their own likes, sources
+ * and weekly dig. Shared caches (SoundCloud client id, resolved artist ids) stay shared. */
+const SHARED_KEYS = new Set(['auto:scid', 'auto:users', 'auto:crates', 'auto:cursor']);
+function userEnv(env, crateId) {
+  const ns = 'u:' + crateId.replace(/^crate:/, '').slice(0, 24) + ':';
+  const mapKey = (k) => (/^(auto|dig):/.test(k) && !SHARED_KEYS.has(k)) ? ns + k : k;
+  return { ...env, CRATE: { get: (k, o) => env.CRATE.get(mapKey(k), o), put: (k, v, o) => env.CRATE.put(mapKey(k), v, o), delete: (k) => env.CRATE.delete(mapKey(k)) } };
+}
+async function envFor(env, crateId) {
+  const legacy = await kvJson(env, 'auto:config', null);
+  return (!legacy || !legacy.crateId || legacy.crateId === crateId) ? env : userEnv(env, crateId);
+}
+
 /* ---------- routes ---------- */
 async function autoRoute(request, url, env, cors) {
   if (!env.CRATE) return json({ error: 'Storage is not set up' }, 503, cors);
@@ -545,8 +585,8 @@ async function autoRoute(request, url, env, cors) {
   const key = url.searchParams.get('key') || '';
   if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
   const crateId = 'crate:' + await sha(key);
+  env = await envFor(env, crateId);
   const cfg = await kvJson(env, 'auto:config', null);
-  if (cfg && cfg.crateId && cfg.crateId !== crateId) return json({ error: 'This helper is linked to a different crate' }, 403, cors);
   const nc = { ...cors, 'Cache-Control': 'no-store' };
 
   if (url.pathname === '/auto') {
@@ -568,6 +608,8 @@ async function autoRoute(request, url, env, cors) {
       if (Array.isArray(body.seeds)) next.seeds = body.seeds.map(String).map(s => s.trim()).filter(Boolean).slice(0, 12);
       if (body.digSize) next.digSize = Math.max(10, Math.min(40, +body.digSize || 25));
       await kvPut(env, 'auto:config', next);
+      const list = await kvJson(env, 'auto:crates', []);
+      if (!list.includes(crateId)) { list.push(crateId); await kvPut(env, 'auto:crates', list); }
       return json({ ok: true, config: { ...next, crateId: undefined } }, 200, nc);
     }
     return json({ error: 'Use GET or PUT' }, 405, cors);
@@ -1007,6 +1049,20 @@ async function runDig(env, cfg, ctx, status, force) {
   if (!st.steps.length) return 'built ' + await finishDig(env, cfg, st);
   await kvPut(env, 'dig:state', st);
   return 'building, ' + st.steps.length + ' steps left';
+}
+// Each hourly run: the original crate, then other crates one at a time in turn (the free plan allows
+// only so many requests per run).
+async function runAllCrates(env) {
+  const out = { main: await runAuto(env, { budget: 30 }) };
+  const legacy = await kvJson(env, 'auto:config', null);
+  const others = (await kvJson(env, 'auto:crates', [])).filter(c => !legacy || c !== legacy.crateId);
+  if (others.length) {
+    const cur = await kvJson(env, 'auto:cursor', { i: 0 });
+    const id = others[cur.i % others.length];
+    await kvPut(env, 'auto:cursor', { i: (cur.i + 1) % others.length });
+    out.other = await runAuto(userEnv(env, id), { budget: 15 });
+  }
+  return out;
 }
 async function runAuto(env, opts) {
   if (!env.CRATE) return { error: 'no storage' };

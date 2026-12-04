@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.26"
+const version = "companion-1.27"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -68,9 +68,7 @@ func main() {
 		log.SetOutput(lf)
 	}
 	if err := loadJSON(filepath.Join(dataDir, "config.json"), &cfg); err != nil || cfg.SyncURL == "" {
-		log.Println("no config:", err)
-		notify("Clean Crate Companion isn't paired yet. Put pair.txt (your Clean Crate sync link) next to the app and run it again.")
-		return
+		log.Println("not paired yet:", err) // the setup page below takes care of it
 	}
 	loadJSON(filepath.Join(dataDir, "state.json"), &st)
 	if st.Seen == nil {
@@ -83,6 +81,9 @@ func main() {
 		return
 	}
 	go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if setupHandler(w, r) {
+			return
+		}
 		if extensionHandler(w, r) {
 			return
 		}
@@ -96,6 +97,11 @@ func main() {
 		w.Header().Set("content-type", "application/json")
 		json.NewEncoder(w).Encode(status)
 	}))
+	if cfg.SyncURL == "" {
+		openBrowser("http://127.0.0.1:47823/setup")
+		<-setupDone
+		log.Println("paired")
+	}
 	log.Println("started", version)
 	once := len(os.Args) > 1 && os.Args[1] == "--once"
 	lastCrate := time.Time{}
