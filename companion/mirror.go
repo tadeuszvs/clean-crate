@@ -308,6 +308,9 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 		return
 	}
 	rep["counts"].(map[string]any)["get"] = float64(rep["counts"].(map[string]any)["get"].(int))
+	if rr := readReport(items); rr != nil {
+		rep["reading"] = rr
+	}
 	if lastAssetsHas != nil {
 		djListPatches(items, lastAssetsHas, patches)
 	}

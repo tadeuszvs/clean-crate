@@ -55,7 +55,7 @@ func fromExtension(r *http.Request) bool {
 
 func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	switch r.URL.Path {
-	case "/todo", "/result":
+	case "/todo", "/result", "/progress":
 	default:
 		return false
 	}
@@ -76,6 +76,13 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	extMu.Lock()
 	extSeen = time.Now()
 	extMu.Unlock()
+	if r.URL.Path == "/progress" {
+		var p struct{ Type, State, Detail string }
+		json.NewDecoder(r.Body).Decode(&p)
+		setReadState(p.Type, p.State, p.Detail)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		return true
+	}
 	if r.URL.Path == "/todo" {
 		mu.Lock()
 		items := currentItems
@@ -127,6 +134,7 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if res.Type == "library_playlist" { // one of his DJ playlists, read (never changed)
+		readResult(res.Type, res.OK, res.Reason)
 		if res.OK && res.Playlist != "" {
 			saveSnap(plSnapName(res.Playlist), res.Songs)
 		}
@@ -138,6 +146,7 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		if res.OK && len(res.Songs) > 0 {
 			saveSnap(strings.TrimPrefix(res.Type, "library_"), res.Songs, res.Lists...)
 		}
+		readResult(res.Type, res.OK && len(res.Songs) > 0, res.Reason)
 		noteResult(res.Type, res.ID, res.On, "", res.Track, res.Reason, "", res.OK)
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true

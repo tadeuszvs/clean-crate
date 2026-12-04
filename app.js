@@ -439,6 +439,8 @@
     }
     var pend = state.items.filter(function (i) { return i.kind === 'libmove' && i.status === 'preview'; }).length;
     if (pend) out.push({ text: 'Library cleanup ready: ' + pend + ' song' + (pend === 1 ? '' : 's') + ' to keep in one place.', go: function () { show('crate'); $('lib-note').click(); } });
+    var rd = (mirrorRec() || {}).reading;
+    if (rd && (rd.state === 'failed' || rd.state === 'offline')) out.unshift({ text: 'Library read stopped: ' + rd.say, go: function () { show('home'); } });
     var mrec = mirrorRec(), mpend = mirrorPending(mrec);
     if (mpend) out.push({ text: 'Library check: ' + mpend + ' song' + (mpend === 1 ? '' : 's') + ' to review (libraries vs. your folders).', go: function () { show('crate'); $('crate-settings').hidden = false; $('mirror-card').open = true; $('mirror-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
     var Pn = prefs();
@@ -2819,7 +2821,7 @@
     box.appendChild(el('b', null, me));
     var srcs = (L && L.sources) || [];
     [['Apple Music', !!(m && m.apple && m.apple.read)],
-     ['SoundCloud', !!cfg.soundcloud],
+     ['SoundCloud', !!(cfg.soundcloud || (m && m.sc && m.sc.read) || !Weekly.cfg())],
      [DJ_NAMES[dj] || 'DJ software', dj === 'rekordbox' ? !!(L && L.sum && L.sum.rekordbox) : srcs.some(function (x) { return x.name === dj; })],
      ['Companion · computer', computerConnected()]].forEach(function (a) {
       if (a[0] === 'your DJ software') return;
@@ -2846,12 +2848,21 @@
   // "Read my libraries now": after cleaning a library by hand. The next idle moment reads both libraries;
   // nothing in them is changed until that fresh read is in.
   function readNowBtn() {
-    var P = prefs(), at = +P.readNowAt || 0, m = mirrorRec() || {}, readAt = m.apple && m.apple.at ? Date.parse(m.apple.at) : 0;
-    var wrap = el('div', 'read-now');
-    var b = el('button', 'ghost', 'Read my libraries now'); b.type = 'button';
-    b.addEventListener('click', function () { setPrefs({ readNowAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); });
+    var P = prefs(), at = +P.readNowAt || 0, m = mirrorRec() || {}, rd = m.reading;
+    var readAt = Math.min(m.apple && m.apple.at ? Date.parse(m.apple.at) : 0, m.sc && m.sc.at ? Date.parse(m.sc.at) : 0);
+    var pending = at && at > readAt;
+    var wrap = el('div', 'read-now' + (rd ? ' rn-' + rd.state : ''));
+    var busy = pending && (!rd || rd.state === 'waiting' || rd.state === 'reading');
+    var b = el('button', 'ghost' + (busy ? ' busy' : ''), busy ? (rd && rd.state === 'reading' ? 'Reading library…' : 'Read queued…') : 'Read my libraries now'); b.type = 'button';
+    if (busy) { b.disabled = true; b.setAttribute('aria-busy', 'true'); b.insertBefore(el('span', 'spin'), b.firstChild); }
+    else b.addEventListener('click', function () { setPrefs({ readNowAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); });
     wrap.appendChild(b);
-    if (at && at > readAt) wrap.appendChild(el('p', 'hint', 'Waiting to read: step away from the computer for a few minutes. Nothing in your libraries changes until this read is done.'));
+    if (pending) {
+      var say = rd && rd.say ? rd.say : 'Sent to your computer. Waiting for it to pick this up (about a minute).';
+      wrap.appendChild(el('p', 'hint' + (rd && (rd.state === 'failed' || rd.state === 'offline') ? ' warn' : ''), say));
+    } else if (at && readAt) {
+      wrap.appendChild(el('p', 'hint', 'Last read ' + new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.'));
+    }
     return wrap;
   }
   setInterval(renderSideMe, 6000); setTimeout(renderSideMe, 300); setTimeout(renderSideMe, 2500);

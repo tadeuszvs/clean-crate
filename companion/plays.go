@@ -17,8 +17,8 @@ import (
 )
 
 var (
-	plistStart = regexp.MustCompile(`<key>Track ID</key>`)
-	plistField = regexp.MustCompile(`<key>(Name|Artist|Play Count)</key>\s*<(?:string|integer)>([^<]*)</`)
+	plistStart      = regexp.MustCompile(`<key>Track ID</key>`)
+	plistField      = regexp.MustCompile(`<key>(Name|Artist|Play Count)</key>\s*<(?:string|integer)>([^<]*)</`)
 	applePlaysCache struct {
 		path string
 		mod  time.Time

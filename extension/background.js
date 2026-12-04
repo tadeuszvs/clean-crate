@@ -201,6 +201,10 @@ function selfUpdate(data) {
 // Never get stuck: a run that's been going for more than 4 minutes is treated as dead.
 let running = 0;
 function idleState() { return new Promise((r) => { try { chrome.idle.queryState(180, r); } catch (e) { r('idle'); } }); }
+// tell the companion (and so the app) where a library read stands, so he always knows (Dec 4)
+function progress(type, state, detail) {
+  try { fetch(API + '/progress', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, state, detail }) }).catch(() => {}); } catch (e) {}
+}
 async function run() {
   if (running && Date.now() - running < 15 * 60e3) return;
   running = Date.now();
@@ -222,7 +226,7 @@ async function run() {
       const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? (t.store || 'store').toLowerCase() : t.type === 'free_download' ? 'free:' + t.id : 'soundcloud';
       if (blocked.has(site)) continue;
       const key = t.type + '|' + t.id, tr = tries[key] || { n: 0, at: 0 };
-      if (tr.n >= 3 && now - tr.at < 6 * 3600e3) continue;     // keeps failing: wait 6 hours
+      if (tr.n >= 3 && now - tr.at < 6 * 3600e3) { if (/^library_/.test(t.type)) progress(t.type, 'paused', ''); continue; }     // keeps failing: wait 6 hours
       if (t.type === 'playlist_add') {
         const pk = t.on + '|' + t.playlist;
         if (made[pk]) t.exists = true;                                   // never create the same playlist twice
@@ -231,6 +235,7 @@ async function run() {
       // Apple Music needs a visible window. Only open one while he's away from the computer (no keyboard or
       // mouse for 3 minutes) so it never jumps in front of what he's working on (Dec 3).
       if ((planFor(t) || {}).window && (await idleState()) === 'active') { deferWin = true; continue; }
+      if (/^library_/.test(t.type)) progress(t.type, 'reading', t.list || '');
       const res = await doAction(t);
       if (t.type === 'playlist_add') {
         const pk = t.on + '|' + t.playlist;
@@ -244,6 +249,7 @@ async function run() {
       log.push({ at: now, v: chrome.runtime.getManifest().version, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
       await fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id, type: t.type, on: t.on, playlist: t.playlist, track: t.track, ...res }) }).catch(() => {});
     }
+    if (deferWin && todo.some((t) => /^library_/.test(t.type))) progress('library', 'waiting', '');
     fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '__ext', type: 'heartbeat', ok: true, reason: JSON.stringify(log.slice(0, 10)) }) }).catch(() => {});
     const { history = [] } = await chrome.storage.local.get('history');
     await chrome.storage.local.set({ tries, made, waitPl, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
