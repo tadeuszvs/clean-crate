@@ -186,6 +186,13 @@ async function ccScPlaylist(t) {
     .map((a) => { let p = a; for (let k = 0; k < 6 && p; k++) { p = p.parentElement; const b = p && [...p.querySelectorAll('button')].find((x) => /add to playlist|added/i.test(x.textContent || '')); if (b) return b; } return null; }).find(Boolean);
   for (let k = 0; k < 6 && !rowFor(); k++) await sleep(500);
   const b = rowFor();
+  if (t.remove) { // take it back out of one of Clean Crate's own playlists: "Added" toggles off
+    if (!b) { close(); return { ok: false, reason: 'not_in_playlist' }; }
+    if (/added/i.test(b.textContent || '') || b.classList.contains('sc-button-selected')) { b.click(); await sleep(1800); }
+    const gone = !/added/i.test(b.textContent || '') && !b.classList.contains('sc-button-selected');
+    close();
+    return gone ? { ok: true } : { ok: false, reason: 'remove did not stick' };
+  }
   if (b) {
     if (!/added/i.test(b.textContent || '')) { b.click(); await sleep(1800); }
     const ok = /added/i.test(b.textContent || '') || b.classList.contains('sc-button-selected');

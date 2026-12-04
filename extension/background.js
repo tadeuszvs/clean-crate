@@ -18,21 +18,36 @@ const plan = {
   cart_add_bandcamp: { wait: 3000, func: ccBandcampCart, args: (t) => [t] },
   playlist_add_apple: { wait: 2500, func: ccApplePlaylist, args: (t) => [t], window: true },
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
+  playlist_remove_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [Object.assign({}, t, { remove: true })] },
   library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 200e3 },
   library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 200e3 },
   free_download: { timeout: 240e3 },
 };
-function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }
+function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : t.type === 'playlist_remove' ? 'playlist_remove_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }
 
-function openTab(url) {
-  return new Promise((resolve, reject) => {
-    chrome.tabs.create({ url, active: false }, (tab) => {
-      if (chrome.runtime.lastError || !tab) return reject(new Error('could not open tab'));
-      const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(l); resolve(tab.id); }, 30000);
-      function l(id, info) { if (id === tab.id && info.status === 'complete') { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(l); resolve(tab.id); } }
-      chrome.tabs.onUpdated.addListener(l);
-    });
+// Background work happens in Clean Crate's own minimized window, never as a tab in the window he's using
+// and never as a window that pops up (Dec 4: a SoundCloud tab showed up while he was working).
+let workWin = null;
+async function workWindow() {
+  if (workWin !== null) { try { await chrome.windows.get(workWin); return workWin; } catch (e) { workWin = null; } }
+  const win = await chrome.windows.create({ url: 'about:blank', focused: false, state: 'minimized' });
+  workWin = win.id;
+  return workWin;
+}
+async function openTab(url) {
+  const windowId = await workWindow();
+  const tab = await chrome.tabs.create({ windowId, url, active: false });
+  if (!tab) throw new Error('could not open tab');
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(l); resolve(tab.id); }, 30000);
+    function l(id, info) { if (id === tab.id && info.status === 'complete') { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(l); resolve(tab.id); } }
+    chrome.tabs.onUpdated.addListener(l);
   });
+}
+async function closeWorkWindow() {
+  if (workWin === null) return;
+  try { await chrome.windows.remove(workWin); } catch (e) {}
+  workWin = null;
 }
 
 // Apple Music album links with ?i=<track> open the album; the song's own page has the song menu.
@@ -232,6 +247,7 @@ async function run() {
     await chrome.storage.local.set({ last: { at: Date.now(), error: /fetch/i.test(String(e)) ? 'The Clean Crate Companion isn’t running on this computer.' : String(e) } });
   } finally {
     running = 0;
+    await closeWorkWindow();
   }
   // More waiting? Start the next batch right away instead of waiting for the next minute.
   const { last } = await chrome.storage.local.get('last');

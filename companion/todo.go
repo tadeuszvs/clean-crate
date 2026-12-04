@@ -81,6 +81,12 @@ func buildTodo(items []map[string]any) []todo {
 			appleSongs[songKey(i)] = true
 		}
 	}
+	// and everything in his actual Apple Music library (the daily read), so "Apple first" covers his whole library
+	if snap, ok := loadSnap("apple"); ok {
+		for _, x := range snap.Songs {
+			appleSongs[songKey(map[string]any{"q": x.A + " - " + x.T})] = true
+		}
+	}
 	appleFirst := true
 	if o, ok := P["order"].([]any); ok && len(o) > 0 && str(o[0]) != "apple" {
 		appleFirst = false
@@ -189,8 +195,8 @@ func buildTodo(items []map[string]any) []todo {
 			on := ""
 			if appleDone {
 				on = "apple"
-			} else if set(saved["sc"]) || str(i["from"]) == "soundcloud like" {
-				on = "sc"
+			} else if (set(saved["sc"]) || str(i["from"]) == "soundcloud like") && !(appleFirst && appleSongs[songKey(i)]) {
+				on = "sc" // never a SoundCloud playlist for a song that lives in his Apple Music library
 			}
 			if pl := playlistFor(i); on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] {
 				u := songURL(i, on)
@@ -204,7 +210,8 @@ func buildTodo(items []map[string]any) []todo {
 			}
 		}
 	}
-	order := map[string]int{"apple_add": 0, "apple_search": 1, "sc_unlike": 2, "sc_like": 3, "cart_add": 4, "collect": 5, "free_download": 6, "playlist_add": 7}
+	out = append(out, undoTodos()...)
+	order := map[string]int{"playlist_remove": -1, "apple_add": 0, "apple_search": 1, "sc_unlike": 2, "sc_like": 3, "cart_add": 4, "collect": 5, "free_download": 6, "playlist_add": 7}
 	sort.SliceStable(out, func(a, b int) bool { return order[out[a].Type] < order[out[b].Type] })
 	return out
 }

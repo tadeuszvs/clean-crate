@@ -17,11 +17,11 @@ import (
 )
 
 // Actions the extension handles today; the rest stay with the hourly engine until it can.
-var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add", "library_apple", "library_sc", "free_download"}
+var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add", "library_apple", "library_sc", "free_download", "playlist_remove (SoundCloud)"}
 
 func byExtension(t todo) bool {
 	switch t.Type {
-	case "apple_add", "sc_like", "sc_unlike", "playlist_add", "library_apple", "library_sc", "free_download":
+	case "apple_add", "sc_like", "sc_unlike", "playlist_add", "library_apple", "library_sc", "free_download", "playlist_remove":
 		return true
 	case "cart_add":
 		return t.Store == "Beatport" || t.Store == "Bandcamp"
@@ -130,6 +130,10 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 			saveSnap(strings.TrimPrefix(res.Type, "library_"), res.Songs)
 		}
 		noteResult(res.Type, res.ID, res.On, "", res.Track, res.Reason, "", res.OK)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		return true
+	}
+	if undoResult(res.Type, res.ID, res.On, res.Playlist, res.Track, res.Reason, res.OK) {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true
 	}
