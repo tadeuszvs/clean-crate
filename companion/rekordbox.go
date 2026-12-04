@@ -33,7 +33,35 @@ var (
 	rbSample     []string
 	rbRoots      []string
 	lastRB       time.Time
+	rbBPM        = map[string]float64{} // track path (and "#file name") -> BPM from Rekordbox's beat grid
 )
+
+// anlzBPM reads the beat grid (PQTZ tag) of an ANLZ file and returns the tempo most beats have.
+func anlzBPM(b []byte) float64 {
+	i := bytes.Index(b, []byte("PQTZ"))
+	if i < 0 || i+24 > len(b) {
+		return 0
+	}
+	hl := int(binary.BigEndian.Uint32(b[i+4:]))
+	n := int(binary.BigEndian.Uint32(b[i+20:]))
+	s := i + hl
+	if hl < 24 || n <= 0 {
+		return 0
+	}
+	counts := map[int]int{}
+	best, bestN := 0, 0
+	for k := 0; k < n && s+k*8+8 <= len(b); k++ {
+		t := int(binary.BigEndian.Uint16(b[s+k*8+2:]))
+		if t < 4000 || t > 25000 {
+			continue
+		}
+		counts[t]++
+		if counts[t] > bestN {
+			best, bestN = t, counts[t]
+		}
+	}
+	return float64(best) / 100
+}
 
 // rbAnlzRoots: every Rekordbox analysis folder on this computer (Rekordbox 6 and 7 can differ).
 func rbAnlzRoots() []string {
@@ -108,6 +136,11 @@ func rbKnown() (map[string]bool, bool) {
 	cachePath := filepath.Join(dataDir, "rb-anlz.json")
 	cache := map[string]string{} // "file|size|mtime" -> track path
 	loadJSON(cachePath, &cache)
+	bpmPath := filepath.Join(dataDir, "rb-bpm.json")
+	bpmCache := map[string]float64{}
+	loadJSON(bpmPath, &bpmCache)
+	nextBPM := map[string]float64{}
+	rbBPM = map[string]float64{}
 	next := map[string]string{}
 	known := map[string]bool{}
 	rbSample = nil
@@ -124,15 +157,21 @@ func rbKnown() (map[string]bool, bool) {
 			}
 			key := p + "|" + itoa64(fi.Size()) + "|" + itoa64(fi.ModTime().Unix())
 			tp, ok := cache[key]
-			if !ok {
+			bpm, okB := bpmCache[key]
+			if !ok || !okB {
 				if b, err := os.ReadFile(p); err == nil {
-					tp = anlzPath(b)
+					tp, bpm = anlzPath(b), anlzBPM(b)
 				}
 			}
 			next[key] = tp
+			nextBPM[key] = bpm
 			if tp != "" {
 				found++
 				n := normPath(tp)
+				if bpm > 0 {
+					rbBPM[n] = bpm
+					rbBPM["#"+n[strings.LastIndex(n, "/")+1:]] = bpm
+				}
 				known[n] = true
 				known["~"+tailKey(n)] = true
 				known["#"+n[strings.LastIndex(n, "/")+1:]] = true // Rekordbox 7 often keeps only "?/<file name>"
@@ -144,6 +183,7 @@ func rbKnown() (map[string]bool, bool) {
 		})
 	}
 	saveJSON(cachePath, next)
+	saveJSON(bpmPath, nextBPM)
 	// a library with tracks but no readable paths means the format changed: don't trust it
 	if files == 0 || found*2 < files {
 		return known, false
@@ -297,11 +337,36 @@ func rekordboxSync(items []map[string]any, force bool) int {
 		lists[name] = append(lists[name], k+1)
 	}
 	sort.Strings(order)
+	// his sets (Set prep in the app): a playlist each under "Clean Crate Sets"; tracks Rekordbox
+	// already has are listed by location only, so importing keeps their cues and grids
+	coll := append([]rbTrack(nil), tracks...)
+	idOf := map[string]int{}
+	for k, t := range coll {
+		idOf[normPath(t.Full)] = k + 1
+	}
+	sets := liveSets(items)
+	var setIDs [][]int
+	for _, st := range sets {
+		var ids []int
+		for _, f := range st.Fulls {
+			n := normPath(f)
+			if idOf[n] == 0 {
+				fi, err := os.Stat(f)
+				if err != nil {
+					continue
+				}
+				coll = append(coll, rbTrack{Full: f, Mod: fi.ModTime()})
+				idOf[n] = len(coll)
+			}
+			ids = append(ids, idOf[n])
+		}
+		setIDs = append(setIDs, ids)
+	}
 	var b strings.Builder
 	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<DJ_PLAYLISTS Version=\"1.0.0\">\n")
 	b.WriteString("  <PRODUCT Name=\"Clean Crate\" Version=\"" + xmlAttr(version) + "\" Company=\"Clean Crate\"/>\n")
-	fmt.Fprintf(&b, "  <COLLECTION Entries=\"%d\">\n", len(tracks))
-	for k, t := range tracks {
+	fmt.Fprintf(&b, "  <COLLECTION Entries=\"%d\">\n", len(coll))
+	for k, t := range coll {
 		// only the file's own tags (or nothing): importing can never overwrite your metadata with guesses
 		attrs := ""
 		if p, err := probeCached(t.Full, t.Mod); err == nil {
@@ -314,7 +379,11 @@ func rekordboxSync(items []map[string]any, force bool) int {
 		}
 		fmt.Fprintf(&b, "    <TRACK TrackID=\"%d\"%s Location=\"%s\"/>\n", k+1, attrs, xmlAttr(fileURL(t.Full)))
 	}
-	b.WriteString("  </COLLECTION>\n  <PLAYLISTS>\n    <NODE Type=\"0\" Name=\"ROOT\" Count=\"1\">\n")
+	roots := 1
+	if len(sets) > 0 {
+		roots = 2
+	}
+	fmt.Fprintf(&b, "  </COLLECTION>\n  <PLAYLISTS>\n    <NODE Type=\"0\" Name=\"ROOT\" Count=\"%d\">\n", roots)
 	fmt.Fprintf(&b, "      <NODE Type=\"0\" Name=\"Clean Crate\" Count=\"%d\">\n", len(order))
 	for _, name := range order {
 		ids := lists[name]
@@ -324,7 +393,19 @@ func rekordboxSync(items []map[string]any, force bool) int {
 		}
 		b.WriteString("        </NODE>\n")
 	}
-	b.WriteString("      </NODE>\n    </NODE>\n  </PLAYLISTS>\n</DJ_PLAYLISTS>\n")
+	b.WriteString("      </NODE>\n")
+	if len(sets) > 0 {
+		fmt.Fprintf(&b, "      <NODE Type=\"0\" Name=\"Clean Crate Sets\" Count=\"%d\">\n", len(sets))
+		for k, st := range sets {
+			fmt.Fprintf(&b, "        <NODE Name=\"%s\" Type=\"1\" KeyType=\"0\" Entries=\"%d\">\n", xmlAttr(st.Name), len(setIDs[k]))
+			for _, id := range setIDs[k] {
+				fmt.Fprintf(&b, "          <TRACK Key=\"%d\"/>\n", id)
+			}
+			b.WriteString("        </NODE>\n")
+		}
+		b.WriteString("      </NODE>\n")
+	}
+	b.WriteString("    </NODE>\n  </PLAYLISTS>\n</DJ_PLAYLISTS>\n")
 	if !cfg.DryRun {
 		os.MkdirAll(cc, 0o755)
 		xp := filepath.Join(cc, "rekordbox.xml")

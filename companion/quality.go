@@ -24,6 +24,9 @@ type Probe struct {
 	Seconds    float64
 	Title      string
 	Artist     string
+	BPM        float64 // the file's own tags, when it has them
+	Key        string
+	Genre      string
 }
 
 type Grade struct {
@@ -37,7 +40,7 @@ type Grade struct {
 
 func probe(path string) (Probe, error) {
 	out, err := run(ffprobeBin(), "-v", "error", "-select_streams", "a:0", "-show_entries",
-		"stream=codec_name,sample_rate,bit_rate:format=bit_rate,duration:format_tags=title,artist", "-of", "json", path)
+		"stream=codec_name,sample_rate,bit_rate:format=bit_rate,duration:format_tags", "-of", "json", path)
 	if err != nil {
 		return Probe{}, err
 	}
@@ -68,6 +71,14 @@ func probe(path string) (Probe, error) {
 				p.Title = str(v)
 			case "artist":
 				p.Artist = str(v)
+			case "tbpm", "bpm", "tempo":
+				if f, err := strconv.ParseFloat(strings.TrimSpace(str(v)), 64); err == nil && f >= 40 && f <= 250 {
+					p.BPM = f
+				}
+			case "tkey", "initialkey", "initial key", "key":
+				p.Key = strings.TrimSpace(str(v))
+			case "genre":
+				p.Genre = strings.TrimSpace(str(v))
 			}
 		}
 	}

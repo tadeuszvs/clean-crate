@@ -946,9 +946,21 @@ async function runStep(env, ctx, st, step) {
     (rep.collection || []).forEach(r => addCand(st, scTrack(r.track), 'reposted by ' + label));
   }
 }
-function planSteps(cfg, taste, status) {
+/* What he plays (Dec 3, 2026): the companion puts his library index in the crate as "__library", with the
+   artists he has played most (from his Rekordbox collection export). Those artists seed the dig too, picks
+   by them score higher, and songs already in his DJ folder never show up. */
+async function libraryOf(env, cfg) {
+  if (!cfg || !cfg.crateId) return null;
+  const crate = await kvJson(env, cfg.crateId, { items: [] });
+  return (crate.items || []).find(i => i.id === '__library') || null;
+}
+function playedArtists(lib) {
+  return ((lib && lib.played && lib.played.artists) || []).filter(a => a && a.a && a.n > 0);
+}
+function planSteps(cfg, taste, status, lib) {
   const seeds = (cfg.seeds && cfg.seeds.length ? cfg.seeds : DEFAULT_SEEDS).slice();
   const have = new Set(seeds.map(norm));
+  playedArtists(lib).slice(0, 4).forEach(a => { if (!have.has(norm(a.a))) { seeds.push(a.a); have.add(norm(a.a)); } });
   Object.entries(taste.artists || {}).filter(([n, w]) => w >= 2 && !have.has(n)).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([n]) => { seeds.push(n); have.add(n); });
   const steps = seeds.slice(0, 14).map(name => ({ k: 'seed', name }));
   (status.recentLikes || []).slice(0, 6).forEach(id => steps.push({ k: 'related', id }));
@@ -956,8 +968,9 @@ function planSteps(cfg, taste, status) {
   [['uk-garage', 'new'], ['uk-garage', 'top'], ['bassline', 'new'], ['speed-garage', 'new']].forEach(([tag, slice]) => steps.push({ k: 'bandcamp', tag, slice }));
   return steps;
 }
-function scoreCand(c, taste, likedIds) {
+function scoreCand(c, taste, likedIds, played) {
   let s = 0;
+  if (played && (played.has(norm(c.artist)) || played.has(norm(c.uploader)))) s += 2.5;
   const STORE = /Beatport|Bandcamp/;
   const vias = c.via.filter(v => !STORE.test(v));
   s += 2.2 * Math.min(vias.length, 4);
@@ -980,6 +993,9 @@ async function finishDig(env, cfg, st) {
   const likes = await kvJson(env, 'auto:seen', { ids: {} });
   const crate = await kvJson(env, cfg.crateId, { items: [] });
   const crateKeys = new Set((crate.items || []).map(i => norm(i.q)));
+  const lib = (crate.items || []).find(i => i.id === '__library');
+  ((lib && lib.tracks) || []).forEach(t => { if (t.t) { crateKeys.add(norm((t.a ? t.a + ' - ' : '') + t.t)); if (t.a && t.t.length >= 10 && /\s/.test(t.t)) crateKeys.add(norm(t.t)); } });
+  const playedList = playedArtists(lib), played = new Set(playedList.map(a => norm(a.a)));
   const size = cfg.digSize || 25;
   const last = (taste.history || []).slice(-1)[0];
   // Fewer than 3 keepers last week: play it safer. More than 6: take more chances.
@@ -987,7 +1003,7 @@ async function finishDig(env, cfg, st) {
   const pool = Object.values(st.cand)
     .filter(c => !seenDig.ids[c.id] && !likes.ids[c.id] && !crateKeys.has(norm(c.artist + ' - ' + c.title)) && !crateKeys.has(norm(c.title)))
     .filter(c => c.style === 'match' || c.via.length >= 2)
-    .map(c => ({ ...c, score: scoreCand(c, taste) }))
+    .map(c => ({ ...c, score: scoreCand(c, taste, null, played), via: played.has(norm(c.artist)) || played.has(norm(c.uploader)) ? ['you play ' + (c.artist || c.uploader) + ' a lot'].concat(c.via) : c.via }))
     .sort((a, b) => b.score - a.score);
   const picks = [], perArtist = {};
   // Dig wider than SoundCloud: about a third of the picks come from Beatport and Bandcamp when they have matches.
@@ -1030,11 +1046,11 @@ async function runDig(env, cfg, ctx, status, force) {
     if (cur && cur.week === week && !force) return 'ready';
     if (!force && !inBuildWindow(now)) return 'waiting';
     const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
-    st = { week, steps: planSteps(cfg, taste, status), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
+    st = { week, steps: planSteps(cfg, taste, status, await libraryOf(env, cfg)), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
   } else if (st.done) {
     if (!force) return 'ready';
     const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
-    st = { week, steps: planSteps(cfg, taste, status), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
+    st = { week, steps: planSteps(cfg, taste, status, await libraryOf(env, cfg)), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
   }
   // Save before heavy work, so a step that keeps failing is skipped after two tries.
   st.attempts = (st.attempts || 0) + 1;

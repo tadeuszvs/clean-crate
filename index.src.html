@@ -346,6 +346,57 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 @media (prefers-reduced-motion: no-preference) {
   .chip, button, .big-check, .tab { transition: border-color .15s, background-color .15s, color .15s, filter .15s; }
 }
+
+/* Home (Dec 3, 2026) */
+.card { padding: 16px 18px; border-radius: 18px; background: var(--panel); border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.card h3 { margin: 0; font-family: var(--display); font-size: 18px; }
+.card .hint { margin: 0; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; }
+.steps .dot { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--muted); }
+.steps li.done .dot { background: var(--good); border-color: var(--good); color: var(--paper); }
+.steps li.done .step-body > b { color: var(--muted); text-decoration: line-through; }
+.step-body { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.step-body .row { gap: 8px; }
+.score-top { display: flex; align-items: center; gap: 16px; }
+.score-ring { flex: none; width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--sc, var(--accent)) calc(var(--p, 0) * 1%), var(--line) 0); }
+.score-ring span { width: 74px; height: 74px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; font-family: var(--display); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.parts { display: flex; flex-direction: column; gap: 12px; }
+.part { display: flex; flex-direction: column; gap: 5px; }
+.part-top { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 15px; }
+.part-top small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.hbar { height: 7px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.hbar i { display: block; height: 100%; border-radius: 99px; background: var(--good); }
+.hbar i.warn { background: var(--warn); } .hbar i.bad { background: var(--bad); }
+.fix { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--line); font-size: 14px; }
+.fix ol { margin: 0; padding-left: 18px; }
+.home-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 620px) { .home-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.home-tiles .tile { cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.mini { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.mini li { display: flex; justify-content: space-between; gap: 10px; }
+.mini li span:last-child { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Sets */
+.set-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1.5px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--panel); }
+.set-rows li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.set-rows li:first-child { border-top: 0; }
+.set-rows .num { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.set-rows .name { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.set-rows .name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-rows .bk { font-size: 12.5px; }
+.set-rows .bk { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.set-rows .mv { display: flex; gap: 2px; }
+.set-rows .mv button { padding: 4px 8px; font-size: 13px; border-radius: 8px; }
+.tr { display: block; height: 3px; margin: -2px 0; }
+.set-rows li .link { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: middle; }
+.link.ok { background: var(--good); } .link.meh { background: var(--warn); } .link.bad { background: var(--bad); }
+.set-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.set-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.set-form .wide { grid-column: 1 / -1; }
+.set-form input, .set-form select { flex: none; height: auto; min-height: 0; font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.set-form input[type=checkbox] { padding: 0; width: auto; }
+.pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pick-list button { width: 100%; justify-content: space-between; padding: 8px 12px; font-size: 14px; border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -366,6 +417,58 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 </div>
 
 <main>
+  <!-- HOME -->
+  <section class="view" id="view-home" aria-labelledby="h-home" hidden>
+    <h2 id="h-home" style="margin: 4px 2px 0">Home</h2>
+    <div class="card" id="home-start" hidden>
+      <h3>Get set up</h3>
+      <p class="hint">About two minutes. Clean Crate then runs on its own.</p>
+      <ol class="steps" id="home-steps"></ol>
+    </div>
+    <div class="card" id="home-health"></div>
+    <div class="card" id="home-needs"></div>
+    <div class="home-tiles" id="home-tiles"></div>
+    <div class="card" id="home-played" hidden></div>
+    <div class="card" id="home-new" hidden></div>
+  </section>
+
+  <!-- SETS -->
+  <section class="view" id="view-sets" aria-labelledby="h-sets" hidden>
+    <h2 id="h-sets" style="margin: 4px 2px 0">Sets</h2>
+    <div id="sets-home">
+      <p class="hint">Build a set from the tracks in your DJ folder, in an order that mixes (BPM and key), then send it to your DJ software as a playlist.</p>
+      <div class="row" style="margin: 12px 0"><button class="primary" type="button" id="set-new">New set</button></div>
+      <div id="sets-list"></div>
+    </div>
+    <div id="set-edit" hidden>
+      <div class="row" style="justify-content: space-between"><button class="linkish" type="button" id="set-back">&larr; All sets</button><button class="ghost danger" type="button" id="set-del">Delete set</button></div>
+      <div class="card" style="margin-top: 10px">
+        <div class="set-form">
+          <label class="wide">Set name<input type="text" id="set-name" placeholder="Friday at the Goodfoot" autocomplete="off"></label>
+          <label>Genre<select id="set-genre"></select></label>
+          <label>Tracks<input type="number" id="set-len" min="3" max="80" value="20"></label>
+          <label>BPM from<input type="number" id="set-bmin" min="60" max="200" placeholder="130"></label>
+          <label>BPM to<input type="number" id="set-bmax" min="60" max="200" placeholder="140"></label>
+          <label class="wide"><span><input type="checkbox" id="set-low"> Allow low-quality files</span></label>
+        </div>
+        <div class="row"><button class="secondary" type="button" id="set-auto">Build it for me</button><span class="hint" id="set-auto-note"></span></div>
+        <p class="hint">Starts from the first track in the list (or the slowest), then picks each next track that mixes best: a key next to it on the Camelot wheel and a close BPM, building up as it goes.</p>
+      </div>
+      <h3 class="sec-h" style="margin-top: 14px"><span>Tracklist</span><small class="hint" id="set-sum"></small></h3>
+      <ul class="set-rows" id="set-rows"></ul>
+      <div class="combo" style="margin-top: 10px">
+        <label class="sr" for="set-find">Add a track</label>
+        <input type="text" id="set-find" placeholder="Add a track from your folders" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <ul class="pick-list" id="set-picks" style="margin-top: 6px"></ul>
+      </div>
+      <div class="row" style="margin-top: 14px">
+        <button class="primary" type="button" id="set-send">Send to Rekordbox</button>
+        <button class="ghost" type="button" id="set-copy">Copy tracklist</button>
+      </div>
+      <p class="hint" id="set-status" aria-live="polite"></p>
+    </div>
+  </section>
+
   <!-- WEEKLY -->
   <section class="view" id="view-weekly" aria-labelledby="h-weekly" hidden>
     <div class="wk-head">
@@ -605,17 +708,20 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 </main>
 
 <nav class="tabs" aria-label="Sections">
+  <button class="tab" type="button" data-view="home">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg>Home<span class="badge" id="home-badge" hidden></span>
+  </button>
   <button class="tab" type="button" data-view="weekly">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M9 15.2l2 2 4-4.2"/></svg>Weekly<span class="badge" id="wk-badge" hidden></span>
   </button>
-  <button class="tab" type="button" data-view="dig" aria-current="page">
+  <button class="tab" type="button" data-view="dig">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Dig
   </button>
   <button class="tab" type="button" data-view="crate">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5.5"/><circle cx="12" cy="9" r="1.2"/><path d="M4 13.5h16v6.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M8.5 17.5h7"/></svg>Crate<span class="badge" id="crate-badge" hidden></span>
   </button>
-  <button class="tab" type="button" data-view="check">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V14M7 18V9M11 18V6M15 18V10M19 18v-1"/><path d="M17 4v16" stroke-dasharray="2 2.2"/></svg>Check
+  <button class="tab" type="button" data-view="sets">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V7l-2.5 1"/></svg>Sets
   </button>
 </nav>
 <script>

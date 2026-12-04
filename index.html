@@ -346,6 +346,57 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 @media (prefers-reduced-motion: no-preference) {
   .chip, button, .big-check, .tab { transition: border-color .15s, background-color .15s, color .15s, filter .15s; }
 }
+
+/* Home (Dec 3, 2026) */
+.card { padding: 16px 18px; border-radius: 18px; background: var(--panel); border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.card h3 { margin: 0; font-family: var(--display); font-size: 18px; }
+.card .hint { margin: 0; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.steps li { display: flex; gap: 12px; align-items: flex-start; }
+.steps .dot { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 700; font-size: 14px; color: var(--muted); }
+.steps li.done .dot { background: var(--good); border-color: var(--good); color: var(--paper); }
+.steps li.done .step-body > b { color: var(--muted); text-decoration: line-through; }
+.step-body { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.step-body .row { gap: 8px; }
+.score-top { display: flex; align-items: center; gap: 16px; }
+.score-ring { flex: none; width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--sc, var(--accent)) calc(var(--p, 0) * 1%), var(--line) 0); }
+.score-ring span { width: 74px; height: 74px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; font-family: var(--display); font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.parts { display: flex; flex-direction: column; gap: 12px; }
+.part { display: flex; flex-direction: column; gap: 5px; }
+.part-top { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 15px; }
+.part-top small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.hbar { height: 7px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.hbar i { display: block; height: 100%; border-radius: 99px; background: var(--good); }
+.hbar i.warn { background: var(--warn); } .hbar i.bad { background: var(--bad); }
+.fix { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px dashed var(--line); font-size: 14px; }
+.fix ol { margin: 0; padding-left: 18px; }
+.home-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 620px) { .home-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.home-tiles .tile { cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.mini { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.mini li { display: flex; justify-content: space-between; gap: 10px; }
+.mini li span:last-child { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Sets */
+.set-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1.5px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--panel); }
+.set-rows li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.set-rows li:first-child { border-top: 0; }
+.set-rows .num { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.set-rows .name { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.set-rows .name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-rows .bk { font-size: 12.5px; }
+.set-rows .bk { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.set-rows .mv { display: flex; gap: 2px; }
+.set-rows .mv button { padding: 4px 8px; font-size: 13px; border-radius: 8px; }
+.tr { display: block; height: 3px; margin: -2px 0; }
+.set-rows li .link { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; vertical-align: middle; }
+.link.ok { background: var(--good); } .link.meh { background: var(--warn); } .link.bad { background: var(--bad); }
+.set-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.set-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.set-form .wide { grid-column: 1 / -1; }
+.set-form input, .set-form select { flex: none; height: auto; min-height: 0; font: inherit; font-size: 16px; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.set-form input[type=checkbox] { padding: 0; width: auto; }
+.pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pick-list button { width: 100%; justify-content: space-between; padding: 8px 12px; font-size: 14px; border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -366,6 +417,58 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 </div>
 
 <main>
+  <!-- HOME -->
+  <section class="view" id="view-home" aria-labelledby="h-home" hidden>
+    <h2 id="h-home" style="margin: 4px 2px 0">Home</h2>
+    <div class="card" id="home-start" hidden>
+      <h3>Get set up</h3>
+      <p class="hint">About two minutes. Clean Crate then runs on its own.</p>
+      <ol class="steps" id="home-steps"></ol>
+    </div>
+    <div class="card" id="home-health"></div>
+    <div class="card" id="home-needs"></div>
+    <div class="home-tiles" id="home-tiles"></div>
+    <div class="card" id="home-played" hidden></div>
+    <div class="card" id="home-new" hidden></div>
+  </section>
+
+  <!-- SETS -->
+  <section class="view" id="view-sets" aria-labelledby="h-sets" hidden>
+    <h2 id="h-sets" style="margin: 4px 2px 0">Sets</h2>
+    <div id="sets-home">
+      <p class="hint">Build a set from the tracks in your DJ folder, in an order that mixes (BPM and key), then send it to your DJ software as a playlist.</p>
+      <div class="row" style="margin: 12px 0"><button class="primary" type="button" id="set-new">New set</button></div>
+      <div id="sets-list"></div>
+    </div>
+    <div id="set-edit" hidden>
+      <div class="row" style="justify-content: space-between"><button class="linkish" type="button" id="set-back">&larr; All sets</button><button class="ghost danger" type="button" id="set-del">Delete set</button></div>
+      <div class="card" style="margin-top: 10px">
+        <div class="set-form">
+          <label class="wide">Set name<input type="text" id="set-name" placeholder="Friday at the Goodfoot" autocomplete="off"></label>
+          <label>Genre<select id="set-genre"></select></label>
+          <label>Tracks<input type="number" id="set-len" min="3" max="80" value="20"></label>
+          <label>BPM from<input type="number" id="set-bmin" min="60" max="200" placeholder="130"></label>
+          <label>BPM to<input type="number" id="set-bmax" min="60" max="200" placeholder="140"></label>
+          <label class="wide"><span><input type="checkbox" id="set-low"> Allow low-quality files</span></label>
+        </div>
+        <div class="row"><button class="secondary" type="button" id="set-auto">Build it for me</button><span class="hint" id="set-auto-note"></span></div>
+        <p class="hint">Starts from the first track in the list (or the slowest), then picks each next track that mixes best: a key next to it on the Camelot wheel and a close BPM, building up as it goes.</p>
+      </div>
+      <h3 class="sec-h" style="margin-top: 14px"><span>Tracklist</span><small class="hint" id="set-sum"></small></h3>
+      <ul class="set-rows" id="set-rows"></ul>
+      <div class="combo" style="margin-top: 10px">
+        <label class="sr" for="set-find">Add a track</label>
+        <input type="text" id="set-find" placeholder="Add a track from your folders" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <ul class="pick-list" id="set-picks" style="margin-top: 6px"></ul>
+      </div>
+      <div class="row" style="margin-top: 14px">
+        <button class="primary" type="button" id="set-send">Send to Rekordbox</button>
+        <button class="ghost" type="button" id="set-copy">Copy tracklist</button>
+      </div>
+      <p class="hint" id="set-status" aria-live="polite"></p>
+    </div>
+  </section>
+
   <!-- WEEKLY -->
   <section class="view" id="view-weekly" aria-labelledby="h-weekly" hidden>
     <div class="wk-head">
@@ -605,17 +708,20 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 </main>
 
 <nav class="tabs" aria-label="Sections">
+  <button class="tab" type="button" data-view="home">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg>Home<span class="badge" id="home-badge" hidden></span>
+  </button>
   <button class="tab" type="button" data-view="weekly">
     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M9 15.2l2 2 4-4.2"/></svg>Weekly<span class="badge" id="wk-badge" hidden></span>
   </button>
-  <button class="tab" type="button" data-view="dig" aria-current="page">
+  <button class="tab" type="button" data-view="dig">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Dig
   </button>
   <button class="tab" type="button" data-view="crate">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5.5"/><circle cx="12" cy="9" r="1.2"/><path d="M4 13.5h16v6.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M8.5 17.5h7"/></svg>Crate<span class="badge" id="crate-badge" hidden></span>
   </button>
-  <button class="tab" type="button" data-view="check">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V14M7 18V9M11 18V6M15 18V10M19 18v-1"/><path d="M17 4v16" stroke-dasharray="2 2.2"/></svg>Check
+  <button class="tab" type="button" data-view="sets">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V7l-2.5 1"/></svg>Sets
   </button>
 </nav>
 <script>
@@ -1460,15 +1566,17 @@ canvas.spec { width: 100%; height: 170px; display: block; }
   }
 
   /* =========================================================== tabs */
-  var VIEWS = ['weekly', 'dig', 'crate', 'check'];
+  var VIEWS = ['home', 'weekly', 'dig', 'crate', 'sets', 'check'];
   function show(view, push) {
-    if (VIEWS.indexOf(view) < 0) view = 'dig';
+    if (VIEWS.indexOf(view) < 0) view = 'home';
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== view; });
     [].forEach.call(document.querySelectorAll('.tab'), function (t) { if (t.dataset.view === view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
     if (push !== false && location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch (e) { location.hash = view; } }
     if (view === 'crate') renderCrate();
     if (view === 'check') redraw();
     if (view === 'weekly') Weekly.show();
+    if (view === 'home') Home.show();
+    if (view === 'sets') Sets.render();
     window.scrollTo(0, 0);
   }
   [].forEach.call(document.querySelectorAll('.tab'), function (t) { t.addEventListener('click', function () { show(t.dataset.view); }); });
@@ -1688,7 +1796,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     Array.prototype.forEach.call(document.querySelectorAll('input[name=dj-low]'), function (r) { r.checked = r.value === P.lowQuality; });
   }
   if ($('dj-card')) {
-    $('dj-app').addEventListener('change', function () { setPrefs({ dj: this.value }); $('dj-saved').textContent = 'Saved.'; renderDJ(); });
+    $('dj-app').addEventListener('change', function () { setPrefs({ dj: this.value, djPicked: true }); $('dj-saved').textContent = 'Saved.'; renderDJ(); });
     Array.prototype.forEach.call(document.querySelectorAll('input[name=dj-low]'), function (r) {
       r.addEventListener('change', function () { if (this.checked) { setPrefs({ lowQuality: this.value }); $('dj-saved').textContent = 'Saved. Applies to the next download.'; renderDJ(); } });
     });
@@ -1752,18 +1860,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
   }
   /* ---------- set up a computer: pairing code ---------- */
   if ($('setup-card')) {
-    $('setup-code-btn').addEventListener('click', function () {
-      if (remote.mode !== 'kv' || !remote.key) { $('setup-status').textContent = 'Turn on sync first (Connect your phone or another device → Turn on sync), then get a code.'; return; }
-      $('setup-status').textContent = 'Getting a code…';
-      fetch(Core.HELPER + 'pair/new?key=' + encodeURIComponent(remote.key), { method: 'POST' })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (!j.code) throw new Error(j.error || 'no code');
-          $('setup-code').textContent = j.code; $('setup-code').hidden = false;
-          $('setup-status').textContent = 'Type this on your computer\u2019s setup page. It works once, for 15 minutes.';
-        })
-        .catch(function (e) { $('setup-status').textContent = 'Couldn\u2019t get a code: ' + e.message; });
-    });
+    $('setup-code-btn').addEventListener('click', function () { getPairCode($('setup-code'), $('setup-status')); });
   }
   function libSave(patch) { setPrefs(patch); $('lib-saved').textContent = 'Saved. Applies within the hour.'; renderLibraries(); }
   if ($('lib-card')) {
@@ -2486,7 +2583,9 @@ canvas.spec { width: 100%; height: 170px; display: block; }
   function renderBadge() {
     var n = liveItems().filter(function (i) { var g = group(i); return g === 'buy' || g === 'free' || g === 'check' || (i.needsYou && g !== 'got'); }).length;
     var b = $('crate-badge'); b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n);
+    if (Home) { clearTimeout(homeTimer); homeTimer = setTimeout(Home.render, 150); }
   }
+  var homeTimer = null;
   /* ---------- buying: cheapest lossless copy on a store whose cart the laptop job can fill */
   function priceNum(p) { var m = String(p == null ? '' : p).replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : null; }
   function exactish(s) { return s && (s.match === 'exact' || s.match === 'same song'); }
@@ -3531,11 +3630,386 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     return {
       show: function () { render(); load(); },
       refresh: function () { if (!$('view-weekly').hidden || !W.loaded) load(); },
-      render: render
+      render: render,
+      counts: counts,
+      cfg: function () { return W.cfg; }
     };
   })();
+  /* =========================================================== library index, keys */
+  // The companion's read of his DJ folder (kind 'library', id __library): tracks with grade, BPM, key,
+  // play counts and whether Rekordbox has them, plus a summary and what he has been playing.
+  function libRec() { var m = null; state.items.forEach(function (i) { if (i.id === '__library') m = i; }); return m; }
+  function libTracks() { var L = libRec(); return (L && L.tracks) || []; }
+  function libSeen() { var L = libRec(); var t = L && Date.parse(L.seen); return t || 0; }
+  function computerConnected() { return libSeen() > Date.now() - 3 * 864e5; }
+  function libName(t) { return (t.a ? t.a + ' - ' : '') + t.t; }
+  var CAM_MAJ = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1], CAM_MIN = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
+  var PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  // Camelot from whatever the DJ software or the tags wrote: "8A", "Am", "F#m", "Bbmaj", "A minor", Open Key "1m".
+  function camelot(k) {
+    if (!k) return null;
+    var s = String(k).trim().replace(/♯/g, '#').replace(/♭/g, 'b'), m;
+    if ((m = s.match(/^(\d{1,2})\s*([ABab])$/)) && +m[1] >= 1 && +m[1] <= 12) return { n: +m[1], l: m[2].toUpperCase() };
+    if ((m = s.match(/^(\d{1,2})\s*([dm])$/)) && +m[1] >= 1 && +m[1] <= 12) return { n: (+m[1] + 6) % 12 + 1, l: m[2] === 'm' ? 'A' : 'B' };
+    if (!(m = s.match(/^([A-Ga-g])\s*(#|b)?\s*(m|min|minor|maj|major|M)?$/))) return null;
+    var pc = (PC[m[1].toUpperCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? 11 : 0)) % 12;
+    var minor = !!m[3] && m[3] !== 'M' && /^m(in(or)?)?$/i.test(m[3]) && !/^maj/i.test(m[3]);
+    return minor ? { n: CAM_MIN[pc], l: 'A' } : { n: CAM_MAJ[pc], l: 'B' };
+  }
+  function camStr(c) { return c ? c.n + c.l : ''; }
+  // 0 = same key, 1 = next door on the wheel, 2 = a two-step energy lift, 4 = clashes, 1.5 = unknown.
+  function keyCost(a, b) {
+    if (!a || !b) return 1.5;
+    if (a.n === b.n && a.l === b.l) return 0;
+    var d = Math.min((a.n - b.n + 12) % 12, (b.n - a.n + 12) % 12);
+    if (a.l === b.l && d === 1) return 1;
+    if (a.n === b.n) return 1;
+    if (a.l === b.l && d === 2) return 2;
+    return 4;
+  }
+  function bpmGap(a, b) {
+    if (!a || !b) return 3;
+    return Math.min(Math.abs(a - b), Math.abs(a * 2 - b), Math.abs(a - b * 2));
+  }
+  function linkClass(a, b) {
+    var k = keyCost(camelot(a.k), camelot(b.k)), g = bpmGap(a.b, b.b);
+    return k <= 1 && g <= 3 ? 'ok' : k <= 2 && g <= 6 ? 'meh' : 'bad';
+  }
+
+  /* =========================================================== health score */
+  var DJ_NAMES = { rekordbox: 'Rekordbox', serato: 'Serato DJ', traktor: 'Traktor', engine: 'Engine DJ', virtualdj: 'VirtualDJ', djay: 'djay', none: 'your DJ software' };
+  function goMirror() { show('crate'); $('crate-settings').hidden = false; $('crate-gear').setAttribute('aria-expanded', 'true'); $('mirror-card').open = true; $('mirror-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function goUpgrades() { show('crate'); state.tab = 'get'; state.mix = null; renderCrate(); }
+  function rbSteps(L) {
+    var dir = (L && L.sum && L.sum.files) ? 'your DJ folder → _Clean Crate → rekordbox.xml' : '_Clean Crate\\rekordbox.xml in your DJ folder';
+    return ['One time: Rekordbox → Preferences → Advanced → Database → rekordbox xml → Imported Library: pick ' + dir + '. Then View → Layout → tick rekordbox xml.',
+      'Each time the bell says tracks are ready: in the rekordbox xml section, right-click Clean Crate → Import Playlist. Rekordbox imports and analyzes them.'];
+  }
+  function health() {
+    var L = libRec(); if (!L || !L.sum || !L.sum.files) return null;
+    var S = L.sum, files = S.files, P = prefs(), dj = P.dj || 'rekordbox', parts = [];
+    parts.push({ key: 'quality', label: 'Sound quality', w: 35, v: 1 - S.low / files,
+      detail: S.low ? S.low + ' of ' + files + ' files are low quality. They stay in To get as upgrades until a better copy turns up.' : 'Every file holds up on a big system.',
+      fix: S.low ? { act: 'See the upgrades', go: goUpgrades } : null });
+    var m = mirrorRec();
+    if (m && m.counts) {
+      var pend = mirrorPending(m), tot = (m.assets || files) + pend;
+      parts.push({ key: 'match', label: 'Libraries match your folders', w: 25, v: 1 - pend / Math.max(1, tot),
+        detail: pend ? pend + ' song' + (pend === 1 ? '' : 's') + ' differ between your music libraries and your DJ folder.' : 'Your Apple Music library, SoundCloud likes and DJ folder line up.',
+        fix: pend ? { act: 'Review them', go: goMirror } : null });
+    }
+    if (dj === 'rekordbox' && S.rekordbox) {
+      var miss = files - S.inRekordbox;
+      parts.push({ key: 'dj', label: 'In Rekordbox', w: 20, v: S.inRekordbox / files,
+        detail: miss ? miss + ' track' + (miss === 1 ? '' : 's') + ' in your folders aren’t in Rekordbox yet.' : 'Everything in your folders is in Rekordbox.',
+        fix: miss ? { act: 'How to bring them in', steps: rbSteps(L) } : null });
+    }
+    var vb = S.bpm / files, vk = S.key / files;
+    var exp = L.export;
+    parts.push({ key: 'ready', label: 'Ready to mix (BPM and key)', w: 20, v: (vb + vk) / 2,
+      detail: 'BPM known for ' + S.bpm + ', key for ' + S.key + ' of ' + files + '.' + (exp ? ' From your Rekordbox export of ' + mirAgo(Date.parse(exp.at)) + '.' : ''),
+      fix: vk < 0.95 ? (dj === 'rekordbox' ? { act: 'Fill in the keys', steps: ['In Rekordbox: File → Export Collection in xml format, and save it in Documents (any name). Clean Crate reads the keys and play counts from it within 20 minutes. Do it again now and then to keep your dig up to date.'] }
+        : { act: 'Fill in the keys', steps: ['Analyze your folders in ' + DJ_NAMES[dj] + ' and turn on writing BPM and key to the file tags, then Clean Crate picks them up.'] }) : null });
+    var W = 0, V = 0; parts.forEach(function (p) { W += p.w; V += p.w * Math.max(0, Math.min(1, p.v)); });
+    var score = Math.round(100 * V / W);
+    return { score: score, label: score >= 90 ? 'Club ready' : score >= 75 ? 'Solid' : score >= 50 ? 'Needs some work' : 'Needs work', parts: parts, files: files };
+  }
+
+  /* =========================================================== pairing a computer */
+  function getPairCode(codeEl, statusEl) {
+    if (remote.mode !== 'kv' || !remote.key) { statusEl.textContent = 'Turn on sync first, then get a code.'; return; }
+    statusEl.textContent = 'Getting a code…';
+    fetch(Core.HELPER + 'pair/new?key=' + encodeURIComponent(remote.key), { method: 'POST' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.code) throw new Error(j.error || 'no code');
+        codeEl.textContent = j.code; codeEl.hidden = false;
+        statusEl.textContent = 'Type this on your computer’s setup page. It works once, for 15 minutes.';
+      })
+      .catch(function (e) { statusEl.textContent = 'Couldn’t get a code: ' + e.message; });
+  }
+
+  /* =========================================================== Home */
+  var Home = (function () {
+    function btn(cls, text, fn) { var b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; }
+    function steps() {
+      var P = prefs(), cfgW = Weekly.cfg();
+      return [
+        { done: remote.mode !== 'local', title: 'Turn on sync', text: 'So your phone, your computer and Clean Crate’s helpers all see the same crate.',
+          build: function (box) { box.appendChild(btn('primary', 'Turn on sync', function () { $('sync-start').click(); setTimeout(render, 1500); })); } },
+        { done: computerConnected(), title: 'Connect your computer', text: 'Install the Clean Crate Companion and open it. A setup page opens; type the code from here into it and pick your music folders.',
+          build: function (box) {
+            var code = el('p', 'code'); code.hidden = true; code.style.cssText = 'font-size:26px;letter-spacing:6px;margin:0';
+            var st = el('span', 'hint');
+            box.appendChild(btn('secondary', 'Get a code', function () { getPairCode(code, st); }));
+            box.appendChild(code); box.appendChild(st);
+          } },
+        { done: !!(cfgW && (cfgW.soundcloud || (cfgW.apple || []).length || (cfgW.scPlaylists || []).length)), title: 'Choose what feeds your crate', text: 'Your SoundCloud likes, the playlists you want watched, and artists to dig from.',
+          build: function (box) { box.appendChild(btn('secondary', 'Choose', function () { show('weekly'); $('wk-settings').open = true; $('wk-settings').scrollIntoView({ behavior: 'smooth' }); })); } },
+        { done: !!P.djPicked, title: 'Pick your DJ software', text: 'New downloads go straight to it, and sets are sent there.',
+          build: function (box) {
+            var sel = el('select'); Object.keys(DJ_NAMES).forEach(function (k) { var o = el('option', null, k === 'none' ? 'None' : DJ_NAMES[k]); o.value = k; sel.appendChild(o); });
+            sel.value = P.dj || 'rekordbox';
+            box.appendChild(sel);
+            box.appendChild(btn('secondary', 'Use this', function () { setPrefs({ dj: sel.value, djPicked: true }); if (typeof renderDJ === 'function') renderDJ(); render(); }));
+          } }
+      ];
+    }
+    function renderStart() {
+      var st = steps(), left = st.filter(function (s) { return !s.done; }).length, P = prefs();
+      $('home-start').hidden = !left || P.setupHidden;
+      if ($('home-start').hidden) return;
+      var ol = $('home-steps'); ol.textContent = '';
+      st.forEach(function (s, n) {
+        var li = el('li', s.done ? 'done' : ''); li.appendChild(el('span', 'dot', s.done ? '✓' : String(n + 1)));
+        var body = el('div', 'step-body'); body.appendChild(el('b', null, s.title));
+        if (!s.done) { body.appendChild(el('span', 'hint', s.text)); var row = el('div', 'row'); s.build(row); body.appendChild(row); }
+        li.appendChild(body); ol.appendChild(li);
+      });
+    }
+    function renderHealth() {
+      var box = $('home-health'); box.textContent = '';
+      var h = health();
+      if (!h) {
+        box.appendChild(el('h3', null, 'Library health'));
+        box.appendChild(el('p', 'hint', computerConnected() || libRec() ? 'Reading your folders…' : 'Your score shows up once your computer is connected and has read your DJ folder (a few minutes).'));
+        return;
+      }
+      var top = el('div', 'score-top'), ring = el('div', 'score-ring');
+      ring.style.setProperty('--p', h.score);
+      ring.style.setProperty('--sc', h.score >= 75 ? 'var(--good)' : h.score >= 50 ? 'var(--warn)' : 'var(--bad)');
+      ring.appendChild(el('span', null, String(h.score))); ring.setAttribute('aria-label', 'Library health ' + h.score + ' out of 100');
+      top.appendChild(ring);
+      var t = el('div'); t.appendChild(el('h3', null, 'Library health: ' + h.label)); t.appendChild(el('p', 'hint', h.files + ' tracks in your DJ folders. Fix the bars that aren’t full and the score goes up.'));
+      top.appendChild(t); box.appendChild(top);
+      var parts = el('div', 'parts');
+      h.parts.forEach(function (p) {
+        var d = el('div', 'part'), pt = el('div', 'part-top'), pct = Math.round(100 * Math.max(0, Math.min(1, p.v)));
+        pt.appendChild(el('span', null, p.label)); pt.appendChild(el('small', null, pct + '%')); d.appendChild(pt);
+        var bar = el('div', 'hbar'), i = el('i', pct >= 90 ? '' : pct >= 60 ? 'warn' : 'bad'); i.style.width = pct + '%'; bar.appendChild(i); d.appendChild(bar);
+        d.appendChild(el('span', 'hint', p.detail));
+        if (p.fix) {
+          var row = el('div', 'row');
+          if (p.fix.go) row.appendChild(btn('ghost', p.fix.act, p.fix.go));
+          else {
+            var panel = el('div', 'fix'); panel.hidden = true; var ol = el('ol'); p.fix.steps.forEach(function (s) { ol.appendChild(el('li', null, s)); }); panel.appendChild(ol);
+            row.appendChild(btn('ghost', p.fix.act, function () { panel.hidden = !panel.hidden; }));
+            d.appendChild(row); d.appendChild(panel); parts.appendChild(d); return;
+          }
+          d.appendChild(row);
+        }
+        parts.appendChild(d);
+      });
+      box.appendChild(parts);
+    }
+    function renderNeeds() {
+      var box = $('home-needs'); box.textContent = '';
+      var e = bellEntries();
+      box.appendChild(el('h3', null, e.length ? 'Needs you (' + e.length + ')' : 'Nothing needs you'));
+      if (!e.length) { box.appendChild(el('p', 'hint', 'Clean Crate is running on its own. New songs, downloads and filing happen in the background.')); return; }
+      var ul = el('ul', 'mini');
+      e.slice(0, 3).forEach(function (x) {
+        var li = el('li'); li.appendChild(el('span', null, x.text));
+        var go = x.go ? btn('ghost', 'Go', x.go) : null;
+        if (!go && x.url) { go = link('btn ghost', x.act || 'Open', x.url); }
+        if (go) li.appendChild(go);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      if (e.length > 3) box.appendChild(btn('linkish', 'See all ' + e.length, function () { $('bell').click(); }));
+    }
+    function tile(n, label, fn, accent) {
+      var b = el('button', 'tile' + (accent ? ' accent' : '')); b.type = 'button';
+      b.appendChild(el('b', null, String(n))); b.appendChild(el('span', null, label)); b.addEventListener('click', fn); return b;
+    }
+    function renderTiles() {
+      var box = $('home-tiles'); box.textContent = '';
+      var get = crateItems('get'), ups = get.filter(isUpgrade).length, wait = crateItems('waiting').length, wc = Weekly.counts();
+      box.appendChild(tile(wc.todo, 'in this week’s dig to review', function () { show('weekly'); }, wc.todo > 0));
+      box.appendChild(tile(get.length, 'to get' + (ups ? ' (' + ups + ' upgrade' + (ups === 1 ? '' : 's') + ')' : ''), goUpgrades));
+      box.appendChild(tile(wait, 'free & waiting', function () { show('crate'); state.tab = 'waiting'; renderCrate(); }));
+      box.appendChild(tile(libTracks().length || '—', 'in your DJ folders · check files', function () { show('check'); }));
+    }
+    function renderPlayed() {
+      var L = libRec(), box = $('home-played'); box.textContent = '';
+      if (!L || !L.sum || !L.sum.files) { box.hidden = true; return; }
+      box.hidden = false;
+      var pl = L.played;
+      box.appendChild(el('h3', null, 'What you’ve been playing'));
+      if (!pl || !pl.artists || !pl.artists.length) {
+        box.appendChild(el('p', 'hint', (prefs().dj || 'rekordbox') === 'rekordbox'
+          ? 'Export your collection from Rekordbox now and then (File → Export Collection in xml format, save it in Documents). Clean Crate reads your play counts from it and leans your weekly dig toward what you actually play.'
+          : 'Play counts come from a Rekordbox collection export. Other DJ software isn’t read yet.'));
+        return;
+      }
+      box.appendChild(el('p', 'hint', 'From your Rekordbox export' + (L.export ? ' of ' + mirAgo(Date.parse(L.export.at)) : '') + ', ' + pl.span + '. Your weekly dig leans toward these artists and skips songs you already have.'));
+      var ul = el('ul', 'mini');
+      pl.artists.slice(0, 5).forEach(function (a) { var li = el('li'); li.appendChild(el('span', null, a.a)); li.appendChild(el('span', null, a.n + ' play' + (a.n === 1 ? '' : 's'))); ul.appendChild(li); });
+      box.appendChild(ul);
+    }
+    function renderNew() {
+      var box = $('home-new'); box.textContent = '';
+      var cut = Date.now() / 1000 - 14 * 86400, list = libTracks().filter(function (t) { return t.d > cut; }).slice(0, 8);
+      box.hidden = !list.length; if (!list.length) return;
+      box.appendChild(el('h3', null, 'New in your folders'));
+      var ul = el('ul', 'mini');
+      list.forEach(function (t) {
+        var li = el('li'); li.appendChild(el('span', null, libName(t)));
+        li.appendChild(el('span', null, (t.g === 'low' ? 'low quality · ' : '') + (t.n || '') + (t.x === 0 && prefs().dj === 'rekordbox' && (libRec().sum || {}).rekordbox ? ' · not in Rekordbox yet' : '')));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+    function renderBadgeH() { var n = bellEntries().length, b = $('home-badge'); b.hidden = !n; b.textContent = String(n); }
+    function render() {
+      renderBadgeH();
+      if ($('view-home').hidden) return;
+      renderStart(); renderHealth(); renderNeeds(); renderTiles(); renderPlayed(); renderNew();
+    }
+    setInterval(function () { renderBadgeH(); if (!$('view-home').hidden && !document.hidden && !$('view-home').contains(document.activeElement)) render(); }, 5000);
+    return { render: render, show: function () { Weekly.refresh(); render(); } };
+  })();
+
+  /* =========================================================== Sets */
+  var Sets = (function () {
+    var cur = null; // the set being edited (a crate record, kind 'set')
+    function allSets() { return state.items.filter(function (i) { return i.kind === 'set' && !i.removed; }).sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); }); }
+    function trackOf(r) { var hit = null; libTracks().forEach(function (t) { if (t.r === r) hit = t; }); return hit; }
+    function rows() { return (cur.tracks || []).map(function (x) { var t = trackOf(x.r); return t ? Object.assign({ gone: false }, t) : { r: x.r, a: '', t: x.q, gone: true, b: x.b, k: x.k }; }); }
+    function save() { cur.q = '(set) ' + (cur.name || 'Set'); commit(cur); }
+    function store(list) { cur.tracks = list.map(function (t) { return { r: t.r, q: libName(t), b: t.b || 0, k: t.k || '' }; }); save(); renderEdit(); }
+    function djName() { return DJ_NAMES[prefs().dj || 'rekordbox'] || 'your DJ software'; }
+    function statusText(s) {
+      if (!s.exportReq) return '';
+      if ((s.exportReq || 0) > (s.exported || 0)) return computerConnected() ? 'Sending… your computer picks it up within a few minutes.' : 'Waiting for your computer to come online to send it.';
+      var info = s.exportInfo || {}, dj = prefs().dj || 'rekordbox', bits = [];
+      if (dj === 'rekordbox') bits.push('In Rekordbox: rekordbox xml → Clean Crate Sets → ' + s.name + '. Right-click it → Import Playlist.');
+      else if (dj === 'serato') bits.push(info.serato ? 'In Serato: the crate Clean Crate › ' + s.name + ' (restart Serato if it was open).' : 'Serato’s library folder wasn’t found on your computer. Drag the playlist file below into Serato instead.');
+      else if (dj === 'virtualdj' && info.virtualdj) bits.push('In VirtualDJ: Playlists → Clean Crate - ' + s.name + '.');
+      if (info.m3u) bits.push((dj === 'rekordbox' ? 'Also saved as a playlist file for other software: ' : 'Import this playlist file in ' + djName() + ': ') + info.m3u);
+      if (info.missing && info.missing.length) bits.push(info.missing.length + ' track' + (info.missing.length === 1 ? ' wasn’t' : 's weren’t') + ' found on your computer and were left out: ' + info.missing.join(', ') + '.');
+      return 'Sent ' + mirAgo(Date.parse(s.exportedAt)) + '. ' + bits.join(' ');
+    }
+    function renderList() {
+      var box = $('sets-list'); box.textContent = '';
+      var list = allSets();
+      if (!libTracks().length) box.appendChild(el('p', 'hint', 'Sets need your computer connected, so Clean Crate knows what’s in your DJ folder. Set it up from Home.'));
+      if (!list.length) { box.appendChild(el('p', 'empty', 'No sets yet.')); return; }
+      var ul = el('ul', 'lib-list'); ul.style.maxHeight = 'none';
+      list.forEach(function (s) {
+        var li = el('li'), t = el('span'); t.appendChild(el('b', null, s.name || 'Set'));
+        t.appendChild(el('span', 'hint', ' · ' + (s.tracks || []).length + ' tracks' + (s.exportedAt ? ' · sent ' + mirAgo(Date.parse(s.exportedAt)) : '')));
+        li.appendChild(t);
+        var b = el('button', 'ghost', 'Open'); b.type = 'button'; b.addEventListener('click', function () { open(s); }); li.appendChild(b);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+    function genres() { var g = {}; libTracks().forEach(function (t) { if (t.n) g[t.n] = (g[t.n] || 0) + 1; }); return Object.keys(g).sort(function (a, b) { return g[b] - g[a]; }); }
+    function renderEdit() {
+      if (document.activeElement !== $('set-name')) $('set-name').value = cur.name || '';
+      var sel = $('set-genre'), val = cur.genre || sel.value || '';
+      sel.textContent = ''; var o = el('option', null, 'Any genre'); o.value = ''; sel.appendChild(o);
+      genres().forEach(function (g) { var x = el('option', null, g); x.value = g; sel.appendChild(x); });
+      sel.value = val;
+      $('set-send').textContent = 'Send to ' + djName();
+      var r = rows(), ul = $('set-rows'); ul.textContent = '';
+      var mins = 0, low = 0;
+      r.forEach(function (t, n) {
+        var li = el('li');
+        li.appendChild(el('span', 'num', String(n + 1)));
+        var name = el('span', 'name'), line = el('span');
+        if (n > 0) { var d = el('span', 'link ' + linkClass(r[n - 1], t)); d.title = 'Mix from the track before: ' + ({ ok: 'smooth', meh: 'workable', bad: 'a jump in key or tempo' })[linkClass(r[n - 1], t)]; line.appendChild(d); }
+        line.appendChild(document.createTextNode(libName(t)));
+        name.appendChild(line);
+        var meta = el('span', 'bk', (t.b ? Math.round(t.b * 10) / 10 + ' BPM' : '—') + ' · ' + (camStr(camelot(t.k)) || '?'));
+        if (t.g === 'low') { meta.appendChild(el('span', 'tag tag-warn', 'low quality')); low++; }
+        if (t.gone) meta.appendChild(el('span', 'tag tag-bad', 'not in your folders'));
+        name.appendChild(meta);
+        li.appendChild(name);
+        var mv = el('span', 'mv');
+        [['↑', -1, 'Move up'], ['↓', 1, 'Move down'], ['✕', 0, 'Remove']].forEach(function (a) {
+          var b = el('button', 'ghost', a[0]); b.type = 'button'; b.setAttribute('aria-label', a[2] + ': ' + libName(t));
+          b.addEventListener('click', function () {
+            var list = rows();
+            if (!a[1]) list.splice(n, 1);
+            else { var j = n + a[1]; if (j < 0 || j >= list.length) return; var tmp = list[j]; list[j] = list[n]; list[n] = tmp; }
+            store(list);
+          });
+          mv.appendChild(b);
+        });
+        li.appendChild(mv); ul.appendChild(li);
+      });
+      if (!r.length) { var e = el('li'); e.appendChild(el('span')); e.appendChild(el('span', 'hint', 'Empty. Tap “Build it for me”, or add tracks below.')); ul.appendChild(e); }
+      var bp = r.filter(function (t) { return t.b; }).map(function (t) { return t.b; });
+      $('set-sum').textContent = r.length ? r.length + ' tracks' + (bp.length ? ' · ' + Math.round(Math.min.apply(null, bp)) + '–' + Math.round(Math.max.apply(null, bp)) + ' BPM' : '') + (low ? ' · ' + low + ' low quality' : '') : '';
+      $('set-status').textContent = statusText(cur);
+      $('set-send').disabled = !r.length;
+    }
+    function open(s) { cur = s; $('sets-home').hidden = true; $('set-edit').hidden = false; $('set-find').value = ''; $('set-picks').textContent = ''; $('set-auto-note').textContent = ''; renderEdit(); window.scrollTo(0, 0); }
+    function close() { cur = null; $('set-edit').hidden = true; $('sets-home').hidden = false; renderList(); }
+    // Greedy path: each next track is the one that mixes best from the last (key on the wheel, BPM close,
+    // never dropping back much), so the set builds.
+    function autoBuild() {
+      var len = Math.max(3, Math.min(80, parseInt($('set-len').value, 10) || 20));
+      var g = $('set-genre').value, lo = parseFloat($('set-bmin').value) || 0, hi = parseFloat($('set-bmax').value) || 999, allowLow = $('set-low').checked;
+      cur.genre = g;
+      var pool = libTracks().filter(function (t) { return t.b && (!g || t.n === g) && t.b >= lo - 0.5 && t.b <= hi + 0.5 && (allowLow || t.g !== 'low'); });
+      var have = rows().filter(function (t) { return !t.gone; });
+      var used = {}; have.forEach(function (t) { used[t.r] = 1; });
+      pool = pool.filter(function (t) { return !used[t.r]; });
+      if (!have.length) {
+        if (!pool.length) { $('set-auto-note').textContent = 'No tracks with a BPM match those settings.'; return; }
+        pool.sort(function (a, b) { return a.b - b.b || (b.p || 0) - (a.p || 0); });
+        have.push(pool.shift());
+      }
+      while (have.length < len && pool.length) {
+        var last = have[have.length - 1], lc = camelot(last.k), best = -1, bestC = 1e9;
+        pool.forEach(function (t, n) {
+          var c = keyCost(lc, camelot(t.k)) * 3 + bpmGap(last.b, t.b) + (t.b < last.b - 1 ? 3 : 0) - Math.min(1, (t.p || 0) / 20) + Math.random() * 0.4;
+          if (c < bestC) { bestC = c; best = n; }
+        });
+        have.push(pool.splice(best, 1)[0]);
+      }
+      $('set-auto-note').textContent = have.length < len ? 'Only ' + have.length + ' tracks fit those settings.' : '';
+      store(have);
+    }
+    $('set-new').addEventListener('click', function () {
+      var s = { id: 's' + newId().slice(1), kind: 'set', deleted: true, name: 'New set', tracks: [], added: Date.now() };
+      commit(s); open(s); $('set-name').select();
+    });
+    $('set-back').addEventListener('click', close);
+    $('set-del').addEventListener('click', function () { if (!cur) return; cur.removed = true; save(); close(); });
+    $('set-name').addEventListener('change', function () { if (cur) { cur.name = this.value.trim() || 'Set'; save(); renderEdit(); } });
+    $('set-genre').addEventListener('change', function () { if (cur) { cur.genre = this.value; save(); } });
+    $('set-auto').addEventListener('click', function () { if (cur) autoBuild(); });
+    $('set-find').addEventListener('input', function () {
+      var q = this.value.toLowerCase().trim(), ul = $('set-picks'); ul.textContent = '';
+      if (q.length < 2 || !cur) return;
+      var inSet = {}; (cur.tracks || []).forEach(function (x) { inSet[x.r] = 1; });
+      libTracks().filter(function (t) { return !inSet[t.r] && libName(t).toLowerCase().indexOf(q) >= 0; }).slice(0, 8).forEach(function (t) {
+        var li = el('li'), b = el('button', 'ghost'); b.type = 'button';
+        b.appendChild(el('span', null, libName(t))); b.appendChild(el('span', null, (t.b ? Math.round(t.b) + ' BPM ' : '') + camStr(camelot(t.k))));
+        b.addEventListener('click', function () { var list = rows(); list.push(t); store(list); $('set-find').value = ''; ul.textContent = ''; $('set-find').focus(); });
+        li.appendChild(b); ul.appendChild(li);
+      });
+    });
+    $('set-send').addEventListener('click', function () {
+      if (!cur || !(cur.tracks || []).length) return;
+      if (remote.mode !== 'kv') { $('set-status').textContent = 'Turn on sync and connect your computer first (Home shows how).'; return; }
+      cur.exportReq = Date.now(); save(); renderEdit();
+    });
+    $('set-copy').addEventListener('click', function () {
+      if (!cur) return;
+      var txt = rows().map(function (t, n) { return (n + 1) + '. ' + libName(t) + (t.b ? ' (' + Math.round(t.b) + ' BPM, ' + (camStr(camelot(t.k)) || '?') + ')' : ''); }).join('\n');
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { $('set-status').textContent = 'Tracklist copied.'; }, function () { $('set-status').textContent = txt; });
+    });
+    setInterval(function () { if (cur && !$('view-sets').hidden && !document.hidden && (cur.exportReq || 0) > (cur.exported || 0)) { var fresh = getItem(cur.id); if (fresh) cur = fresh; renderEdit(); } }, 4000);
+    return { render: function () { if (cur) { var fresh = getItem(cur.id); if (fresh && !fresh.removed) { cur = fresh; renderEdit(); return; } } close(); } };
+  })();
+
   var startView = location.hash.slice(1);
-  show(VIEWS.indexOf(startView) >= 0 ? startView : 'dig', false);
+  show(VIEWS.indexOf(startView) >= 0 ? startView : 'home', false);
   initStore();
 })();
 

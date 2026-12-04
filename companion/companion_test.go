@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -664,5 +665,141 @@ func TestLibraryRemovals(t *testing.T) {
 	loadJSON(removedPath(), &rem)
 	if len(rem) != 2 {
 		t.Fatalf("removals after a broken read: %v", rem)
+	}
+}
+
+func anlzWithGrid(path string, bpm100 uint16) []byte {
+	b := bytes.NewBuffer(anlzWith(path))
+	b.WriteString("PQTZ")
+	n := 8
+	binary.Write(b, binary.BigEndian, uint32(24))
+	binary.Write(b, binary.BigEndian, uint32(24+8*n))
+	binary.Write(b, binary.BigEndian, uint32(0))
+	binary.Write(b, binary.BigEndian, uint32(0x80000))
+	binary.Write(b, binary.BigEndian, uint32(n))
+	for k := 0; k < n; k++ {
+		binary.Write(b, binary.BigEndian, uint16(k%4+1))
+		binary.Write(b, binary.BigEndian, bpm100)
+		binary.Write(b, binary.BigEndian, uint32(k*450))
+	}
+	return b.Bytes()
+}
+
+func TestLibraryIndexAndSets(t *testing.T) {
+	root := t.TempDir()
+	assets, bad, anlz, docs := filepath.Join(root, "A"), filepath.Join(root, "B"), filepath.Join(root, "anlz"), filepath.Join(root, "docs")
+	for _, d := range []string{filepath.Join(assets, "UKG"), filepath.Join(assets, "_Clean Crate"), filepath.Join(bad, "UKG BADQUALITY"), docs, filepath.Join(anlz, "P1")} {
+		os.MkdirAll(d, 0o755)
+	}
+	a := filepath.Join(assets, "UKG", "Oppidan - Night Bus.mp3")
+	bfile := filepath.Join(assets, "UKG", "MPH - Raw.mp3")
+	low := filepath.Join(bad, "UKG BADQUALITY", "Efan - Rip.mp3")
+	gen(t, a, "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-metadata", "artist=Oppidan", "-metadata", "title=Night Bus", "-metadata", "TKEY=8A", "-b:a", "320k")
+	gen(t, bfile, "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-metadata", "artist=MPH", "-metadata", "title=Raw", "-metadata", "TBPM=134", "-b:a", "320k")
+	gen(t, low, "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-b:a", "96k")
+	os.WriteFile(filepath.Join(anlz, "P1", "ANLZ0000.DAT"), anlzWithGrid(a, 13600), 0o644)
+	// his Rekordbox collection export, twice (plays since the earlier one count as "lately")
+	exp := func(plays int) {
+		x := `<?xml version="1.0" encoding="UTF-8"?><DJ_PLAYLISTS Version="1.0.0"><PRODUCT Name="rekordbox" Version="7.0.0" Company="AlphaTheta"/>` +
+			`<COLLECTION Entries="2"><TRACK TrackID="1" Name="Night Bus" Artist="Oppidan" AverageBpm="136.00" Tonality="Am" PlayCount="` + strconv.Itoa(plays) + `" Location="file://localhost/` + filepath.ToSlash(a) + `"/>` +
+			`<TRACK TrackID="2" Name="Raw" Artist="MPH" AverageBpm="134.00" Tonality="Fm" PlayCount="2" Location="file://localhost/x/MPH%20-%20Raw.mp3"/></COLLECTION>` +
+			`<PLAYLISTS><NODE Type="0" Name="ROOT" Count="0"></NODE></PLAYLISTS></DJ_PLAYLISTS>`
+		os.WriteFile(filepath.Join(docs, "collection.xml"), []byte(x), 0o644)
+	}
+	exp(3)
+	t.Setenv("CC_RB_ANLZ", anlz)
+	t.Setenv("CC_RB_EXPORT_DIR", docs)
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	cfg = Config{Assets: assets, Bad: bad}
+	tagsCache = nil
+	rec := buildLibrary(nil)
+	tr := rec["tracks"].([]libEntry)
+	if len(tr) != 3 {
+		t.Fatalf("tracks %d", len(tr))
+	}
+	by := map[string]libEntry{}
+	for _, e := range tr {
+		by[e.T] = e
+	}
+	if e := by["Night Bus"]; e.B != 136 || e.K != "Am" || e.P != 3 || e.X != 1 || e.N != "UKG" {
+		t.Fatalf("night bus %+v", e)
+	}
+	if e := by["Raw"]; e.B != 134 || e.K != "Fm" || e.X != 0 {
+		t.Fatalf("raw %+v", e)
+	}
+	if e := by["Efan - Rip"]; e.G != "low" && by["Rip"].G != "low" {
+		t.Fatalf("low file not marked: %+v", tr)
+	}
+	pl := rec["played"].(map[string]any)
+	if pl["span"] != "all time" || pl["artists"].([]map[string]any)[0]["a"] != "Oppidan" {
+		t.Fatalf("played %v", pl)
+	}
+	// a second export later: only plays since the first count
+	time.Sleep(1100 * time.Millisecond)
+	exp(4)
+	os.Chtimes(filepath.Join(docs, "collection.xml"), time.Now(), time.Now().Add(time.Hour))
+	rec = buildLibrary(nil)
+	pl = rec["played"].(map[string]any)
+	if pl["span"] != "since your last export" || len(pl["tracks"].([]map[string]any)) != 1 || pl["tracks"].([]map[string]any)[0]["n"] != 1 {
+		t.Fatalf("deltas %v", pl)
+	}
+	// the index goes into the crate, and only again when it changes
+	patches := map[string]map[string]any{}
+	lastLib = time.Time{}
+	libraryPatch(nil, patches, true)
+	if patches["__library"] == nil {
+		t.Fatal("no library record")
+	}
+	cur := map[string]any{"id": "__library"}
+	for k, v := range patches["__library"] {
+		cur[k] = v
+	}
+	var back map[string]any
+	json.Unmarshal(mustJSON(cur), &back)
+	patches = map[string]map[string]any{}
+	libraryPatch([]map[string]any{back}, patches, true)
+	if patches["__library"] != nil {
+		t.Fatal("rewrote an unchanged library")
+	}
+
+	// set prep: export a set
+	home := filepath.Join(root, "home")
+	os.MkdirAll(filepath.Join(home, "Music", "_Serato_"), 0o755)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	items := []map[string]any{{"id": "set1", "kind": "set", "deleted": true, "name": "Friday: warm up", "exportReq": float64(5),
+		"tracks": []any{map[string]any{"r": "UKG/Oppidan - Night Bus.mp3", "q": "Oppidan - Night Bus"},
+			map[string]any{"r": "BADQUALITY/UKG BADQUALITY/Efan - Rip.mp3", "q": "Efan - Rip"},
+			map[string]any{"r": "UKG/Gone - Missing.mp3", "q": "Gone - Missing"}}}}
+	patches = map[string]map[string]any{}
+	setsPatch(items, patches)
+	p := patches["set1"]
+	if p == nil || p["exported"] != float64(5) {
+		t.Fatalf("set not exported: %v", p)
+	}
+	info := p["exportInfo"].(map[string]any)
+	if info["serato"] != true || len(info["missing"].([]string)) != 1 {
+		t.Fatalf("info %v", info)
+	}
+	m, _ := os.ReadFile(filepath.Join(assets, "_Clean Crate", "Sets", "Friday warm up.m3u8"))
+	if !strings.Contains(string(m), "Night Bus.mp3") || !strings.Contains(string(m), "Efan - Rip.mp3") {
+		t.Fatalf("m3u: %s", m)
+	}
+	cr, _ := os.ReadFile(filepath.Join(home, "Music", "_Serato_", "Subcrates", "Clean Crate%%Friday warm up.crate"))
+	if !bytes.HasPrefix(cr, []byte("vrsn")) || !bytes.Contains(cr, utf16be("Night Bus.mp3")) {
+		t.Fatal("serato crate wrong")
+	}
+	// rekordbox.xml carries the set as a playlist, already-analyzed tracks included
+	rekordboxSync(items, true)
+	x, _ := os.ReadFile(filepath.Join(assets, "_Clean Crate", "rekordbox.xml"))
+	var v any
+	if err := xml.Unmarshal(x, &v); err != nil || !strings.Contains(string(x), "Clean Crate Sets") || !strings.Contains(string(x), "Friday: warm up") || !strings.Contains(string(x), "Night%20Bus") {
+		t.Fatalf("xml: %v\n%s", err, x)
+	}
+	// once exported, nothing more to do
+	items[0]["exported"] = float64(5)
+	if setsPending(items) {
+		t.Fatal("still pending")
 	}
 }
