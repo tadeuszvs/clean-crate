@@ -17,11 +17,11 @@ import (
 )
 
 // Actions the extension handles today; the rest stay with the hourly engine until it can.
-var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add"}
+var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add", "library_apple", "library_sc"}
 
 func byExtension(t todo) bool {
 	switch t.Type {
-	case "apple_add", "sc_like", "sc_unlike", "playlist_add":
+	case "apple_add", "sc_like", "sc_unlike", "playlist_add", "library_apple", "library_sc":
 		return true
 	case "cart_add":
 		return t.Store == "Beatport" || t.Store == "Bandcamp"
@@ -93,17 +93,18 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	var res struct {
-		ID       string `json:"id"`
-		Type     string `json:"type"`
-		OK       bool   `json:"ok"`
-		Created  bool   `json:"created"`
-		On       string `json:"on"`
-		Playlist string `json:"playlist"`
-		Track    string `json:"track"`
-		Reason   string `json:"reason"` // wrong_match | signed_out | owned | not_found | error text
-		Price    string `json:"price"`
+		ID       string    `json:"id"`
+		Type     string    `json:"type"`
+		OK       bool      `json:"ok"`
+		Created  bool      `json:"created"`
+		On       string    `json:"on"`
+		Playlist string    `json:"playlist"`
+		Track    string    `json:"track"`
+		Reason   string    `json:"reason"` // wrong_match | signed_out | owned | not_found | error text
+		Price    string    `json:"price"`
+		Songs    []libSong `json:"songs"`
 	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 	if json.Unmarshal(body, &res) != nil || res.ID == "" {
 		http.Error(w, "bad result", 400)
 		return true
@@ -124,7 +125,21 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true
 	}
+	if res.Type == "library_apple" || res.Type == "library_sc" { // a read of his library: kept for the library check
+		if res.OK && len(res.Songs) > 0 {
+			saveSnap(strings.TrimPrefix(res.Type, "library_"), res.Songs)
+		}
+		noteResult(res.Type, res.ID, res.On, "", res.Track, res.Reason, "", res.OK)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		return true
+	}
 	noteResult(res.Type, res.ID, res.On, res.Playlist, res.Track, res.Reason, todoURL(res.Type, res.ID, res.On), res.OK)
+	if res.OK {
+		switch res.Type {
+		case "apple_add", "sc_like", "sc_unlike", "playlist_add":
+			logLibraryAction(res.Type, res.Track, res.On, res.Playlist, todoURL(res.Type, res.ID, res.On))
+		}
+	}
 	if res.Type == "playlist_add" { // recorded in playlists.json, not in the crate
 		if res.OK && res.On != "" && res.Playlist != "" {
 			recordPlaylistAdd(res.On, res.Playlist, res.Track, res.Created)

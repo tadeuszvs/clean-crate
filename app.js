@@ -201,7 +201,7 @@
      a song on Apple Music lives there and is NOT in his SoundCloud likes. Settings ride along in the crate
      as a hidden record (kind 'prefs') so the phone, the laptop and the hourly job all see them. */
   var PREFS_ID = '__prefs';
-  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null, dj: 'rekordbox', lowQuality: 'separate' };
+  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null, dj: 'rekordbox', lowQuality: 'separate', mirror: { apple: true, sc: true } };
   function prefsItem() { for (var k = 0; k < state.items.length; k++) if (state.items[k].id === PREFS_ID) return state.items[k]; return null; }
   function prefs() {
     var p = (prefsItem() || {}).prefs || {}, d = JSON.parse(JSON.stringify(DEFAULT_PREFS));
@@ -332,6 +332,55 @@
       r.addEventListener('change', function () { if (this.checked) { setPrefs({ lowQuality: this.value }); $('dj-saved').textContent = 'Saved. Applies to the next download.'; renderDJ(); } });
     });
   }
+  /* ---------- library check (mirror) ---------- */
+  function mirAgo(ms) { if (!ms) return 'never'; var m = Math.round((Date.now() - ms) / 60000); return m < 2 ? 'just now' : m < 90 ? m + ' min ago' : m < 2880 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago'; }
+  function mirrorRec() { var m = null; state.items.forEach(function (i) { if (i.id === '__mirror') m = i; }); return m; }
+  var MIRROR_SECTIONS = [
+    { key: 'get', title: 'In your libraries, not in your folders', act: 'Add to my crate to download', what: 'They go into To get, like any crate song.' },
+    { key: 'add', title: 'In your folders, not in any library', act: 'Add to Apple Music', what: 'Only the exact song and version; songs Apple Music doesn’t have stay listed.' },
+    { key: 'unlike', title: 'In Apple Music and liked on SoundCloud', act: 'Unlike on SoundCloud', what: 'Apple Music is your preferred library, so the SoundCloud like is the extra copy.' }
+  ];
+  function mirrorPending(m) {
+    if (!m || !m.counts) return 0;
+    var a = m.approve || {}, n = 0;
+    MIRROR_SECTIONS.forEach(function (s) { if (!a[s.key]) n += m.counts[s.key] || 0; });
+    return n;
+  }
+  function renderMirror() {
+    if (!$('mirror-card')) return;
+    var P = prefs(), mp = P.mirror || {};
+    $('mir-apple').checked = mp.apple !== false; $('mir-sc').checked = mp.sc !== false;
+    var m = mirrorRec(), box = $('mir-sections'); box.textContent = '';
+    if (!m || !m.counts) { $('mir-status').textContent = 'Waiting for the first read of your libraries (the laptop does it within the day).'; return; }
+    var bits = [];
+    if (m.apple && m.apple.read) bits.push('Apple Music: ' + m.apple.songs + ' songs, read ' + mirAgo(Date.parse(m.apple.at)));
+    if (m.sc && m.sc.read) bits.push('SoundCloud likes: ' + m.sc.songs + ', read ' + mirAgo(Date.parse(m.sc.at)));
+    bits.push('Your folders: ' + m.assets + ' songs');
+    $('mir-status').textContent = bits.join(' · ');
+    var a = m.approve || {};
+    MIRROR_SECTIONS.forEach(function (sec) {
+      var n = (m.counts || {})[sec.key] || 0; if (!n) return;
+      var wrap = document.createElement('div'); wrap.style.marginTop = '14px';
+      var h = document.createElement('h3'); h.className = 'sec-h'; h.textContent = sec.title + ' (' + n + ')'; wrap.appendChild(h);
+      var p = document.createElement('p'); p.className = 'hint'; p.textContent = sec.what; wrap.appendChild(p);
+      var ul = document.createElement('ul'); ul.className = 'lib-list';
+      (m[sec.key] || []).slice(0, 400).forEach(function (x) { var li = document.createElement('li'); var t = document.createElement('span'); t.textContent = x.q + (x.from ? ' · ' + x.from : ''); li.appendChild(t); ul.appendChild(li); });
+      wrap.appendChild(ul);
+      var row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px';
+      if (a[sec.key]) { var d = document.createElement('span'); d.className = 'hint'; d.textContent = 'Approved ' + mirAgo(a[sec.key]) + ' — being done while the laptop is on.'; row.appendChild(d); }
+      else {
+        var b = document.createElement('button'); b.className = 'secondary'; b.type = 'button'; b.textContent = sec.act + ' (' + n + ')';
+        b.addEventListener('click', function () { var r = mirrorRec(); if (!r) return; r.approve = Object.assign({}, r.approve || {}); r.approve[sec.key] = Date.now(); commit(r); renderMirror(); renderBell(); });
+        row.appendChild(b);
+      }
+      wrap.appendChild(row); box.appendChild(wrap);
+    });
+    if (!box.childNodes.length) { var ok = document.createElement('p'); ok.className = 'hint'; ok.textContent = 'Your libraries and folders match.'; box.appendChild(ok); }
+  }
+  if ($('mirror-card')) {
+    $('mir-apple').addEventListener('change', function () { var mp = Object.assign({}, prefs().mirror || {}); mp.apple = this.checked; setPrefs({ mirror: mp }); renderMirror(); });
+    $('mir-sc').addEventListener('change', function () { var mp = Object.assign({}, prefs().mirror || {}); mp.sc = this.checked; setPrefs({ mirror: mp }); renderMirror(); });
+  }
   function libSave(patch) { setPrefs(patch); $('lib-saved').textContent = 'Saved. Applies within the hour.'; renderLibraries(); }
   if ($('lib-card')) {
     $('lib-keep-apple').addEventListener('change', function () { var k = prefs().keep; k.apple = this.checked; libSave({ keep: k }); });
@@ -367,6 +416,8 @@
     }
     var pend = state.items.filter(function (i) { return i.kind === 'libmove' && i.status === 'preview'; }).length;
     if (pend) out.push({ text: 'Library cleanup ready: ' + pend + ' song' + (pend === 1 ? '' : 's') + ' to keep in one place.', go: function () { show('crate'); $('lib-note').click(); } });
+    var mrec = mirrorRec(), mpend = mirrorPending(mrec);
+    if (mpend) out.push({ text: 'Library check: ' + mpend + ' song' + (mpend === 1 ? '' : 's') + ' to review (libraries vs. your folders).', go: function () { show('crate'); $('crate-settings').hidden = false; $('mirror-card').open = true; $('mirror-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
     var rec = null; state.items.forEach(function (i) { if (i.id === '__notices') rec = i; });
     if (rec && rec.list) {
       var dis = rec.dismissed || [];
@@ -1202,7 +1253,7 @@
   function costOf(items) { var c = 0; items.forEach(function (i) { var o = buyOption(i); if (o) c += o.priceValue != null ? o.priceValue : 1; }); return c; }
 
   function renderCrate() {
-    renderLibraries(); renderDJ(); renderBell();
+    renderLibraries(); renderDJ(); renderMirror(); renderBell();
     if (!state.tab) state.tab = 'get';
     if (!$('carts').hidden) { renderCarts(); renderBadge(); return; }
     var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library');

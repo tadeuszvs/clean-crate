@@ -511,3 +511,57 @@ func TestAppleFirstNoDoubleSave(t *testing.T) {
 		t.Fatal("SoundCloud like of a song already in Apple Music should be undone")
 	}
 }
+
+func TestLibraryMirror(t *testing.T) {
+	root := t.TempDir()
+	assets, bad := filepath.Join(root, "A"), filepath.Join(root, "B")
+	for _, d := range []string{filepath.Join(assets, "UKG"), filepath.Join(assets, "_Clean Crate"), filepath.Join(bad, "UKG BADQUALITY")} {
+		os.MkdirAll(d, 0o755)
+	}
+	for _, f := range []string{filepath.Join(assets, "UKG", "MPH - Warlord.flac"), filepath.Join(assets, "UKG", "Efan - Spark Up.mp3"), filepath.Join(bad, "UKG BADQUALITY", "Dunne - Prima.mp3")} {
+		os.WriteFile(f, []byte("x"), 0o644)
+	}
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	cfg = Config{Assets: assets, Bad: bad}
+	appleCache = map[string]string{normText("Efan - Spark Up"): "https://music.apple.com/us/song/5"}
+	saveSnap("apple", []libSong{{T: "Warlord", A: "MPH"}, {T: "Only In Apple", A: "Someone"}, {T: "Prima", A: "dunne"}})
+	saveSnap("sc", []libSong{{T: "dunne - prima", A: "dunne", U: "https://soundcloud.com/dunne/prima"}, {T: "Liked Elsewhere", A: "Other", U: "https://soundcloud.com/o/l"}})
+	items := []map[string]any{{"id": "__prefs", "kind": "prefs", "prefs": map[string]any{}}}
+	rep := buildMirror(items)
+	c := rep["counts"].(map[string]any)
+	if c["get"] != 2 || c["add"] != 1 || c["unlike"] != 1 {
+		t.Fatalf("counts %v (get %v add %v unlike %v)", c, rep["get"], rep["add"], rep["unlike"])
+	}
+	// nothing happens until he approves
+	p := map[string]map[string]any{}
+	mirrorPatches(items, p)
+	for id := range p {
+		if id != "__mirror" {
+			t.Fatalf("acted without approval: %s", id)
+		}
+	}
+	items = append(items, map[string]any{"id": "__mirror", "kind": "mirror", "approve": map[string]any{"get": 1.0, "add": 1.0, "unlike": 1.0}})
+	p = map[string]map[string]any{}
+	mirrorPatches(items, p)
+	var gets, adds, unlikes int
+	for id, x := range p {
+		switch {
+		case strings.HasPrefix(id, "lg"):
+			gets++
+		case strings.HasPrefix(id, "la"):
+			adds++
+			if str(sub(x, "save")["apple"]) == "" {
+				t.Fatal("add without Apple link")
+			}
+		case strings.HasPrefix(id, "lu"):
+			unlikes++
+			if x["unlike"] != true || x["unlikeUrl"] != "https://soundcloud.com/dunne/prima" {
+				t.Fatalf("unlike record %v", x)
+			}
+		}
+	}
+	if gets != 2 || adds != 1 || unlikes != 1 {
+		t.Fatalf("approved actions get %d add %d unlike %d", gets, adds, unlikes)
+	}
+}

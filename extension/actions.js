@@ -255,3 +255,62 @@ async function ccBandcampCart(t) {
   const inCart = tw.length && tw.every((w) => (' ' + cartText + ' ').includes(' ' + w + ' '));
   return inCart || !document.querySelector('.ui-dialog #userPrice:not([style*="none"])') ? { ok: true, price: entered } : { ok: false, reason: 'cart did not change' };
 }
+
+// Read (never change) the songs in his Apple Music library: the Songs list, scrolled to the end.
+async function ccReadAppleLibrary() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let sc = null;
+  for (let k = 0; k < 40 && !(sc = document.querySelector('div.scrollable-container')) ; k++) await sleep(500);
+  for (let k = 0; k < 30 && !document.querySelector('[data-testid="library-track"]'); k++) await sleep(500);
+  if (!document.querySelector('[data-testid="library-track"]')) {
+    const signedOut = [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || ''));
+    return { ok: false, reason: signedOut ? 'signed_out' : 'library did not load' };
+  }
+  const seen = new Map();
+  let still = 0;
+  const t0 = Date.now();
+  sc.scrollTop = 0;
+  await sleep(600);
+  while (Date.now() - t0 < 170e3) {
+    const before = seen.size;
+    document.querySelectorAll('[data-testid="library-track"]').forEach((r) => {
+      const g = (s) => ((r.querySelector('[data-testid="' + s + '"]') || {}).innerText || '').trim();
+      const t = g('library-track__song'), a = g('library-track__artist'), al = g('library-track__album');
+      if (t) seen.set(t + '|' + a + '|' + al, { t, a, al });
+    });
+    const end = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
+    still = seen.size === before ? still + 1 : 0;
+    if (end && still > 4) break;
+    sc.scrollTop += 600;
+    sc.dispatchEvent(new Event('scroll'));
+    await sleep(250);
+  }
+  const complete = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
+  return { ok: complete, reason: complete ? '' : 'library read incomplete', songs: [...seen.values()] };
+}
+
+// Read (never change) his SoundCloud likes: the likes page, scrolled until nothing new loads.
+async function ccReadScLikes() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let k = 0; k < 30 && !document.querySelector('.badgeList__item, .soundList__item'); k++) await sleep(500);
+  if (!/\/you\/likes|\/likes/.test(location.pathname) || !document.querySelector('.badgeList__item, .soundList__item')) {
+    const signedOut = !!document.querySelector('.header__login, button.loginButton') || /signin|login/.test(location.href);
+    return { ok: false, reason: signedOut ? 'signed_out' : 'likes did not load' };
+  }
+  const seen = new Map();
+  let still = 0;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 110e3 && still < 12) {
+    const before = seen.size;
+    document.querySelectorAll('.badgeList__item, .soundList__item').forEach((li) => {
+      const a = li.querySelector('a.playableTile__mainHeading, .playableTile__mainHeading a, a.soundTitle__title, a[href]');
+      const u = li.querySelector('.playableTile__usernameHeading, .playableTile__username, .soundTitle__username');
+      const h = a && a.getAttribute('href');
+      if (h && !seen.has(h)) seen.set(h, { t: (a.innerText || '').trim(), a: ((u && u.innerText) || '').trim(), u: 'https://soundcloud.com' + h.split('?')[0] });
+    });
+    still = seen.size === before ? still + 1 : 0;
+    window.scrollTo(0, document.body.scrollHeight);
+    await sleep(400);
+  }
+  return { ok: still >= 12, reason: still >= 12 ? '' : 'likes read incomplete', songs: [...seen.values()] };
+}

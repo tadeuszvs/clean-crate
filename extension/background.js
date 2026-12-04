@@ -18,7 +18,10 @@ const plan = {
   cart_add_bandcamp: { wait: 3000, func: ccBandcampCart, args: (t) => [t] },
   playlist_add_apple: { wait: 2500, func: ccApplePlaylist, args: (t) => [t], window: true },
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
+  library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 200e3 },
+  library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], timeout: 140e3 },
 };
+function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }
 
 function openTab(url) {
   return new Promise((resolve, reject) => {
@@ -40,10 +43,11 @@ function pageFor(t) {
 // Each action gets at most 60 seconds, whatever the website does.
 function doAction(t) {
   const ref = { tabId: null };
+  const limit = (planFor(t) || {}).timeout || 60e3;
   return Promise.race([doActionInner(t, ref), new Promise((r) => setTimeout(() => {
     if (ref.tabId !== null) chrome.tabs.remove(ref.tabId).catch(() => {});
     r({ ok: false, reason: 'timed out' });
-  }, 60e3))]);
+  }, limit))]);
 }
 
 // Apple Music only draws its song buttons on screen, not in background tabs: open it in a small
@@ -66,7 +70,7 @@ function openWindow(url) {
 }
 
 async function doActionInner(t, ref) {
-  const p = plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type];
+  const p = planFor(t);
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
   try {

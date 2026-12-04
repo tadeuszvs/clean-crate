@@ -283,6 +283,13 @@ func writeTodo(items []map[string]any) int {
 			t = append(t, x)
 		}
 	}
+	// once a day: read his Apple Music library and SoundCloud likes (read only) for the library check
+	if snapDue("apple") {
+		t = append(t, todo{Type: "library_apple", ID: "__library_apple", Track: "Apple Music library (read only)", On: "apple", URL: "https://music.apple.com/us/library/songs"})
+	}
+	if snapDue("sc") {
+		t = append(t, todo{Type: "library_sc", ID: "__library_sc", Track: "SoundCloud likes (read only)", On: "sc", URL: "https://soundcloud.com/you/likes"})
+	}
 	if extensionActive() {
 		failed := map[string]bool{} // the extension already tried and failed: leave it to the engine
 		for _, i := range items {

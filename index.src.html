@@ -486,6 +486,14 @@ canvas.spec { width: 100%; height: 170px; display: block; }
           <div class="row" style="margin-top: 10px"><button class="secondary" type="button" id="lib-approve">Approve cleanup</button></div>
         </div>
       </details>
+      <details class="sync sync-top" id="mirror-card">
+        <summary>Library check</summary>
+        <p class="hint" style="margin: 8px 0">Your music libraries should match your DJ folders. Once a day Clean Crate reads (never changes) your Apple Music library and SoundCloud likes and compares them with your folders. Nothing changes until you approve it here.</p>
+        <label class="lib-opt"><input type="checkbox" id="mir-apple"> Check my Apple Music library</label>
+        <label class="lib-opt"><input type="checkbox" id="mir-sc"> Check my SoundCloud likes</label>
+        <p class="hint" id="mir-status" style="margin-top: 6px"></p>
+        <div id="mir-sections"></div>
+      </details>
       <details class="sync sync-top" id="dj-card">
         <summary>DJ software &amp; quality</summary>
         <label class="lib-opt">DJ software <select id="dj-app">
