@@ -37,8 +37,8 @@ type djSource struct {
 var streamLoc = regexp.MustCompile(`(?i)^(file://localhost/)?(spotify|tidal|soundcloud|beatport|beatsource|apple-?music|deezer):`)
 
 // parseRBCollection reads a Rekordbox collection export into the "__rbexport" record shape:
-// tracks {file name: [key, bpm, plays, artist, title, local path, genre]}, playlists [{n, t:[file name or "~i"]}],
-// streaming [{a, t, s}].
+// tracks {file name: [key, bpm, plays, artist, title, local path, genre, date added]},, playlists [{n, t:[file name or "~i"]}],
+// streaming [{a, t, s (service), p (plays), d (date added)}].
 func parseRBCollection(r io.Reader) (map[string]any, error) {
 	dec := xml.NewDecoder(r)
 	tracks := map[string]any{}
@@ -69,7 +69,8 @@ func parseRBCollection(r io.Reader) (map[string]any, error) {
 				loc := at["Location"]
 				if m := streamLoc.FindStringSubmatch(loc); m != nil {
 					idTo[at["TrackID"]] = "~" + strconv.Itoa(len(streaming))
-					streaming = append(streaming, map[string]any{"a": at["Artist"], "t": at["Name"], "s": strings.ToLower(m[2])})
+					plays, _ := strconv.Atoi(at["PlayCount"])
+					streaming = append(streaming, map[string]any{"a": at["Artist"], "t": at["Name"], "s": strings.ToLower(m[2]), "p": plays, "d": at["DateAdded"]})
 					continue
 				}
 				p := strings.TrimPrefix(loc, "file://localhost")
@@ -86,7 +87,7 @@ func parseRBCollection(r io.Reader) (map[string]any, error) {
 				bpm, _ := strconv.ParseFloat(at["AverageBpm"], 64)
 				plays, _ := strconv.Atoi(at["PlayCount"])
 				idTo[at["TrackID"]] = name
-				tracks[name] = []any{at["Tonality"], bpm, plays, at["Artist"], at["Name"], p, at["Genre"]}
+				tracks[name] = []any{at["Tonality"], bpm, plays, at["Artist"], at["Name"], p, at["Genre"], at["DateAdded"]}
 			case t.Name.Local == "NODE" && at["Type"] == "1":
 				curPL = map[string]any{"n": at["Name"]}
 				curT = nil
@@ -129,11 +130,26 @@ func rbRecordTracks(rec map[string]any) map[string]rbExpTrack {
 		if len(a) < 5 {
 			continue
 		}
+		if len(a) >= 6 && rbNotMusic(str(a[5])) {
+			continue // Rekordbox's own sampler sounds and demo tracks
+		}
 		e := rbExpTrack{K: str(a[0]), B: num(a[1]), P: int(num(a[2])), A: str(a[3]), T: str(a[4])}
 		if f, ok := a[1].(float64); ok {
 			e.B = f
 		}
+		if len(a) >= 8 {
+			e.D = str(a[7])
+		}
 		out[name] = e
+	}
+	// streaming tracks count as played too (most of what he plays can be Apple Music streams)
+	st, _ := rec["streaming"].([]any)
+	for _, v := range st {
+		m, _ := v.(map[string]any)
+		if m == nil || str(m["t"]) == "" {
+			continue
+		}
+		out["~"+normText(str(m["a"]))+"|"+normText(str(m["t"]))] = rbExpTrack{A: str(m["a"]), T: str(m["t"]), P: int(num(m["p"])), D: str(m["d"])}
 	}
 	return out
 }
@@ -517,3 +533,8 @@ func playDeltas(src string, at time.Time, tr map[string]rbExpTrack) (map[string]
 func parseT(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return t }
 
 func jsonRoundTrip(v any, out any) { json.Unmarshal(mustJSON(v), out) }
+
+func rbNotMusic(p string) bool {
+	n := strings.ToLower(strings.ReplaceAll(p, "\\", "/"))
+	return strings.Contains(n, "/rekordbox/sampler/") || strings.Contains(n, "/pioneerdj/demo") || strings.Contains(n, "/rekordbox/demo")
+}

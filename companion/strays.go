@@ -48,14 +48,26 @@ func strayCopies(items []map[string]any, rb map[string]any) {
 		At float64 `json:"at"`
 	}
 	loadJSON(filepath.Join(dataDir, "strays-done.json"), &done)
-	if at == 0 || at <= done.At || !strayMu.TryLock() {
-		return
-	}
 	names := map[string]bool{}
 	for _, f := range listLibrary() {
 		names[strings.ToLower(filepath.Base(f.Full))] = true
 	}
-	list := strayFiles(rb, names)
+	all := strayFiles(rb, names)
+	// Dec 3: strays can stay strays, but the ones in his playlists come in without asking
+	inPl := rbPlaylistsOf(rb)
+	var list []any
+	for _, x := range all {
+		p := str(x)
+		if (at > done.At) || len(inPl[strings.ToLower(p[strings.LastIndexAny(p, `/\`)+1:])]) > 0 {
+			list = append(list, x)
+		}
+	}
+	if len(list) == 0 || !strayMu.TryLock() {
+		return
+	}
+	if at < done.At {
+		at = done.At
+	}
 	genres := map[string]string{}
 	if tr, ok := rb["tracks"].(map[string]any); ok {
 		for _, v := range tr {

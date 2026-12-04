@@ -43,6 +43,7 @@ type rbExpTrack struct {
 	N string  `json:"n,omitempty"`
 	A string  `json:"a,omitempty"`
 	T string  `json:"t,omitempty"`
+	D string  `json:"d,omitempty"` // date added (Rekordbox)
 }
 
 var (
@@ -298,7 +299,7 @@ func strayFiles(rb map[string]any, inLib map[string]bool) []any {
 		if strings.HasPrefix(n, assets) || (low != "/" && strings.HasPrefix(n, low)) || !audioExt.MatchString(n) {
 			continue
 		}
-		if strings.Contains(n, "/rekordbox/sampler/") || strings.Contains(n, "/pioneerdj/") || strings.Contains(n, "/rekordbox/demo") {
+		if rbNotMusic(n) {
 			continue
 		}
 		if inLib[strings.ToLower(filepath.Base(filepath.FromSlash(p)))] {
@@ -315,11 +316,17 @@ func strayFiles(rb map[string]any, inLib map[string]bool) []any {
 	return out
 }
 
-// playedSummary: what he has been playing — since his last export when there are two, else all time.
+// playedSummary: what he has been playing. With two exports a month apart it's the plays in between;
+// with one it's all-time plays, with recently added tracks counting more (Rekordbox exports have no
+// last-played date). Collabs credit each artist ("Oppidan & Pocket" counts for Oppidan), real duos
+// stay whole ("Chase & Status"), and remixers get credit ("Thank You (MPH Remix)" counts for MPH).
 func playedSummary(tracks map[string]rbExpTrack, deltas map[string]int, days int, src string) map[string]any {
+	credit := creditsFor(tracks)
+	now := time.Now()
 	type pc struct {
-		e libEntry
-		n int
+		a, t string
+		n    int
+		w    float64
 	}
 	var list []pc
 	for name, x := range tracks {
@@ -327,44 +334,48 @@ func playedSummary(tracks map[string]rbExpTrack, deltas map[string]int, days int
 		if deltas != nil {
 			n = deltas[name]
 		}
-		if n <= 0 || strings.Contains(name, "sampler") {
+		if n <= 0 {
 			continue
 		}
-		e := libEntry{A: x.A, T: x.T, R: name}
-		if e.T == "" {
-			e.T = strings.TrimSuffix(name, filepath.Ext(name))
+		w := float64(n)
+		if deltas == nil {
+			w *= recency(x.D, now)
 		}
-		list = append(list, pc{e, n})
+		t := x.T
+		if t == "" {
+			t = strings.TrimSuffix(name, filepath.Ext(name))
+		}
+		list = append(list, pc{x.A, t, n, w})
 	}
 	if len(list) == 0 {
 		return nil
 	}
 	sort.Slice(list, func(a, b int) bool {
-		if list[a].n != list[b].n {
-			return list[a].n > list[b].n
+		if list[a].w != list[b].w {
+			return list[a].w > list[b].w
 		}
-		return list[a].e.R < list[b].e.R
+		return list[a].t < list[b].t
 	})
-	artists := map[string]int{}
+	score := map[string]float64{}
+	plays := map[string]int{}
 	names := map[string]string{}
 	for _, x := range list {
-		for _, a := range playedSep.Split(x.e.A, -1) {
-			a = strings.TrimSpace(a)
-			if a == "" {
-				continue
-			}
+		for _, a := range credit(x.a, x.t) {
 			k := normText(a)
-			artists[k] += x.n
-			names[k] = a
+			score[k] += x.w
+			plays[k] += x.n
+			if names[k] == "" || strings.ToLower(names[k]) == names[k] {
+				names[k] = a
+			}
 		}
 	}
 	var al []map[string]any
-	for k, n := range artists {
-		al = append(al, map[string]any{"a": names[k], "n": n})
+	for k, w := range score {
+		al = append(al, map[string]any{"a": names[k], "n": plays[k], "w": float64(int(w*10)) / 10})
 	}
 	sort.Slice(al, func(a, b int) bool {
-		if al[a]["n"].(int) != al[b]["n"].(int) {
-			return al[a]["n"].(int) > al[b]["n"].(int)
+		if al[a]["w"].(float64) != al[b]["w"].(float64) {
+			return al[a]["w"].(float64) > al[b]["w"].(float64)
 		}
 		return str(al[a]["a"]) < str(al[b]["a"])
 	})
@@ -376,13 +387,112 @@ func playedSummary(tracks map[string]rbExpTrack, deltas map[string]int, days int
 		if k >= 30 {
 			break
 		}
-		top = append(top, map[string]any{"q": strings.TrimPrefix(x.e.A+" - "+x.e.T, " - "), "n": x.n})
+		top = append(top, map[string]any{"q": strings.TrimPrefix(x.a+" - "+x.t, " - "), "n": x.n})
 	}
-	span := "all time"
+	span := "all time, recent tracks counting most"
 	if deltas != nil {
 		span = "in the last " + strconv.Itoa(days) + " days"
 	}
 	return map[string]any{"span": span, "artists": al, "tracks": top, "source": src}
+}
+
+// recency: how much an all-time play count says about now, from when the track was added.
+func recency(added string, now time.Time) float64 {
+	t, err := time.Parse("2006-01-02", added)
+	if err != nil {
+		return 0.5
+	}
+	d := now.Sub(t).Hours() / 24
+	switch {
+	case d <= 120:
+		return 1
+	case d <= 240:
+		return 0.55
+	case d <= 365:
+		return 0.35
+	}
+	return 0.2
+}
+
+var (
+	ampSep   = regexp.MustCompile(`\s*&\s*|\s+and\s+`)
+	remixRe  = regexp.MustCompile(`(?i)[\(\[]\s*([^()\[\]]+?)\s+(remix|edit|vip|bootleg|flip|rework|refix|dub|mix)\s*[\)\]]`)
+	notNames = regexp.MustCompile(`(?i)^(original|extended|radio|club|dub|instrumental|clean|explicit|vip|the|mixed)$`)
+)
+
+// creditsFor learns which "A & B" names are duos: neither name ever appears without the other.
+func creditsFor(tracks map[string]rbExpTrack) func(a, t string) []string {
+	chunks := func(a string) []string {
+		var out []string
+		for _, c := range playedSep.Split(a, -1) {
+			if c = strings.TrimSpace(c); c != "" {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	// in how many credits each name appears, and each pair together
+	part, pair := map[string]int{}, map[string]int{}
+	for _, x := range tracks {
+		for _, c := range chunks(x.A) {
+			var ks []string
+			seen := map[string]bool{}
+			for _, p := range ampSep.Split(c, -1) {
+				if k := normText(p); k != "" && !seen[k] {
+					part[k]++
+					seen[k] = true
+					ks = append(ks, k)
+				}
+			}
+			for i := 0; i < len(ks); i++ {
+				for j := i + 1; j < len(ks); j++ {
+					pair[ks[i]+"|"+ks[j]]++
+					pair[ks[j]+"|"+ks[i]]++
+				}
+			}
+		}
+	}
+	isDuo := func(a, b string) bool {
+		ka, kb := normText(a), normText(b)
+		n := pair[ka+"|"+kb]
+		return n >= 2 && n == part[ka] && n == part[kb]
+	}
+	return func(a, t string) []string {
+		var out []string
+		add := func(n string) {
+			n = strings.TrimSpace(n)
+			if n == "" || notNames.MatchString(n) {
+				return
+			}
+			for _, o := range out {
+				if normText(o) == normText(n) {
+					return
+				}
+			}
+			out = append(out, n)
+		}
+		for _, c := range chunks(a) {
+			ps := ampSep.Split(c, -1)
+			for i := 0; i < len(ps); i++ {
+				if i+1 < len(ps) && isDuo(ps[i], ps[i+1]) {
+					add(strings.TrimSpace(ps[i]) + " & " + strings.TrimSpace(ps[i+1]))
+					i++
+					continue
+				}
+				add(ps[i])
+			}
+		}
+		if m := remixRe.FindStringSubmatch(t); m != nil {
+			for _, c := range chunks(m[1]) {
+				for _, p := range ampSep.Split(c, -1) {
+					if len(strings.Fields(p)) <= 3 {
+						add(p)
+					}
+				}
+			}
+		}
+		return out
+	}
 }
 
 // libraryPatch puts the index in the crate when it changed (at most every 20 minutes, sooner after a

@@ -1202,7 +1202,8 @@
     title.addEventListener('click', function () { openDetail(i); });
     main.appendChild(title);
     var meta = el('div', 'track-meta');
-    if (isUpgrade(i) && tabOf(i) === 'get') meta.appendChild(el('span', 'tag tag-low', 'you have ' + haveFormat(i)));
+    if (isUpgrade(i) && tabOf(i) === 'get') meta.appendChild(el('span', 'tag tag-low', i.streaming ? 'streaming only' : 'you have ' + haveFormat(i)));
+    if (i.inPlaylists && i.inPlaylists.length && tabOf(i) !== 'library') { var tp = el('span', 'tag tag-warn', 'in your playlists'); tp.title = i.inPlaylists.join(', '); meta.appendChild(tp); }
     if (inCart(i)) meta.appendChild(el('span', 'tag tag-cart', cartLabel(i)));
     if (tabOf(i) === 'get') {
       if (opt) meta.appendChild(el('span', 'pill', (opt.price || 'name your price') + ' · ' + opt.store + ' ' + opt.format));
@@ -2379,29 +2380,32 @@
     var upd = el('div'); upd.hidden = !rbStale(); upd.appendChild(rbDropZone());
     if (!rbStale()) box.appendChild(btn('linkish', 'Update it', function () { upd.hidden = !upd.hidden; }));
     box.appendChild(upd);
-    // streaming-only tracks
+    // streaming-only tracks: the companion puts them in To get as upgrades (playlist ones first)
     var s = streamingInPlaylists(), SVC = { 'apple-music': 'Apple Music', applemusic: 'Apple Music', spotify: 'Spotify', tidal: 'TIDAL', soundcloud: 'SoundCloud', beatport: 'Beatport', beatsource: 'Beatsource', deezer: 'Deezer' };
     if (s.all.length) {
+      var svcs = {}; s.all.forEach(function (x) { svcs[SVC[x.s] || x.s] = 1; });
+      var inCrate = liveItems().filter(function (i) { return i.streaming && tabOf(i) === 'get'; }).length;
       var sw = el('div', 'fix');
       sw.appendChild(el('b', null, s.all.length + ' streaming-only track' + (s.all.length === 1 ? '' : 's') + ' in Rekordbox'));
-      var svcs = {}; s.all.forEach(function (x) { svcs[SVC[x.s] || x.s] = 1; });
-      sw.appendChild(el('span', null, 'From ' + Object.keys(svcs).join(' and ') + '. They play only with internet and can\u2019t go on a USB stick.' + (s.inPl.length ? ' ' + s.inPl.length + ' of them are in your playlists.' : '')));
-      var row = el('div', 'row'), msg = el('span', 'hint');
-      if (s.inPl.length) row.appendChild(btn('secondary', 'Get the ' + s.inPl.length + ' from my playlists', function () { var n = addStreaming(s.inPl); msg.textContent = n ? n + ' added to To get.' : 'They’re all in your crate or folders already.'; }));
-      row.appendChild(btn('ghost', 'Get all ' + s.all.length, function () { var n = addStreaming(s.all); msg.textContent = n ? n + ' added to To get.' : 'They’re all in your crate or folders already.'; }));
-      sw.appendChild(row); sw.appendChild(msg); box.appendChild(sw);
+      sw.appendChild(el('span', null, 'From ' + Object.keys(svcs).join(' and ') + '. They can\u2019t go on a USB stick, so each one is in To get as an upgrade until a good copy is in your DJ folder' + (s.inPl.length ? ', the ' + s.inPl.length + ' in your playlists first' : '') + '.' + (inCrate ? ' In To get now: ' + inCrate + '.' : ' Being added while your computer is on.')));
+      sw.appendChild(btn('ghost', 'See them', function () { goUpgrades(); }));
+      box.appendChild(sw);
     }
     // files Rekordbox plays from outside the DJ folders
-    var strays = (L && L.strays) || [];
+    var strays = (L && L.strays) || [], plNames = {};
+    (r.playlists || []).forEach(function (p) { p.t.forEach(function (x) { plNames[x] = 1; }); });
+    var strayPl = strays.filter(function (p) { return plNames[p.slice(p.lastIndexOf('/') + 1).toLowerCase()]; });
+    if (strayPl.length) box.appendChild(el('p', 'hint', strayPl.length + ' track' + (strayPl.length === 1 ? '' : 's') + ' in your playlists live outside your DJ folders. They\u2019re being copied in (quality-checked; the originals stay put).'));
+    strays = strays.filter(function (p) { return !plNames[p.slice(p.lastIndexOf('/') + 1).toLowerCase()]; });
     if (strays.length) {
       var fw = el('div', 'fix');
-      fw.appendChild(el('b', null, strays.length + ' track' + (strays.length === 1 ? '' : 's') + ' outside your DJ folders'));
-      fw.appendChild(el('span', null, 'Rekordbox plays them from places like your Desktop, so Clean Crate can’t check, back up or match them. Copying puts a quality-checked copy in your DJ folder (low-quality ones in the low-quality folder). The originals stay put, so Rekordbox keeps every cue.'));
+      fw.appendChild(el('b', null, strays.length + ' other track' + (strays.length === 1 ? '' : 's') + ' outside your DJ folders'));
+      fw.appendChild(el('span', null, 'They’re not in any playlist, so they stay where they are unless you want them in. Copying puts a quality-checked copy in your DJ folder (low-quality ones in the low-quality folder). The originals stay put, so Rekordbox keeps every cue.'));
       var det = el('details'); det.appendChild(el('summary', null, 'See them'));
       var ul = el('ul', 'lib-list'); strays.slice(0, 400).forEach(function (p) { ul.appendChild(el('li', null, p.split('/').slice(-2).join(' / '))); }); det.appendChild(ul); fw.appendChild(det);
       var r2 = el('div', 'row');
       if ((P.strayCopyAt || 0) > libSeen() - 6e4 && P.strayCopyAt) r2.appendChild(el('span', 'hint', 'Copying while your computer is on…'));
-      else r2.appendChild(btn('secondary', 'Copy them into my DJ folder', function () { setPrefs({ strayCopyAt: Date.now() }); renderDJCard(); }));
+      else r2.appendChild(btn('ghost', 'Copy these in too', function () { setPrefs({ strayCopyAt: Date.now() }); renderDJCard(); }));
       fw.appendChild(r2); box.appendChild(fw);
     }
   }

@@ -738,7 +738,7 @@ func TestLibraryIndexAndSets(t *testing.T) {
 		t.Fatalf("low file not marked: %+v", tr)
 	}
 	pl := rec["played"].(map[string]any)
-	if pl["span"] != "all time" || pl["artists"].([]map[string]any)[0]["a"] != "Oppidan" {
+	if pl["span"] != "all time, recent tracks counting most" || pl["artists"].([]map[string]any)[0]["a"] != "Oppidan" {
 		t.Fatalf("played %v", pl)
 	}
 	// a month later he exports again: only plays since then count as "lately"
@@ -852,8 +852,26 @@ func TestDJSourcesKeysStrays(t *testing.T) {
 	var back map[string]any
 	jsonRoundTrip(rec, &back)
 	summ := playedSummary(rbRecordTracks(back), nil, 0, "rekordbox")
-	if summ["artists"].([]map[string]any)[0]["a"] != "A" {
+	if strings.Contains(fmt.Sprint(summ), "NOISE") || summ["artists"].([]map[string]any)[0]["a"] != "B" {
 		t.Fatalf("sampler counted as played: %v", summ)
+	}
+
+	// streaming-only tracks become upgrades, playlist ones flagged; not again once in the crate
+	cfg = Config{Assets: filepath.Join(root, "noassets")}
+	spp := map[string]map[string]any{}
+	streamingPatch(nil, back, spp)
+	if len(spp) != 1 {
+		t.Fatalf("streaming patches %v", spp)
+	}
+	for _, p := range spp {
+		if p["q"] != "B - Stream" || p["from"] != "upgrade" || p["priority"] != true || p["have"] != "streaming only (Spotify)" {
+			t.Fatalf("streaming %v", p)
+		}
+	}
+	sp2 := map[string]map[string]any{}
+	streamingPatch([]map[string]any{{"id": "x", "q": "B - Stream (Original Mix)", "status": "get"}}, back, sp2)
+	if len(sp2) != 0 {
+		t.Fatal("added twice")
 	}
 
 	// Traktor
