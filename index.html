@@ -466,6 +466,11 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
   #view-home > #home-health { grid-column: 2; grid-row: 2 / span 8; position: sticky; top: 30px; }
   .home-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+  a.acct { text-decoration: none; color: inherit; cursor: pointer; }
+  a.acct:hover .acct-fix, a.acct:focus .acct-fix { text-decoration: underline; }
+  .acct-fix { margin-left: auto; font-size: .78em; color: var(--accent-text); }
+  .read-now { margin-top: .8rem; }
+  .read-now .hint { margin-top: .4rem; }
 </style>
 </head>
 <body>
@@ -4093,6 +4098,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
       var names = (D.apple || []).slice(); if (D.scLikes !== false) names.push('SoundCloud likes');
       box.appendChild(el('p', 'hint', (names.length ? names.join(', ') : 'Nothing ticked yet') + '. Only songs in these (and in your DJ software’s playlists) go in your crate. The rest of your library is left alone.'));
       var e = el('button', 'linkish', 'Change'); e.type = 'button'; e.addEventListener('click', function () { djEditing = true; renderDJLists(); }); box.appendChild(e);
+      box.appendChild(readNowBtn());
       return;
     }
     box.appendChild(el('p', 'hint', 'Tick the playlists that hold the music you DJ. Only those songs go in your crate, so music you just listen to never ends up in it. Songs in your DJ software’s playlists always count.'));
@@ -4524,9 +4530,36 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
      [DJ_NAMES[dj] || 'DJ software', dj === 'rekordbox' ? !!(L && L.sum && L.sum.rekordbox) : srcs.some(function (x) { return x.name === dj; })],
      ['Companion · computer', computerConnected()]].forEach(function (a) {
       if (a[0] === 'your DJ software') return;
-      var row = el('div', 'acct ' + (a[1] ? 'on' : 'off')); row.appendChild(chainIcon(a[1])); row.appendChild(document.createTextNode(a[0]));
+      // a broken chain is a link to fix it (Dec 4)
+      var fix = RELINK[a[0]] || (a[0].indexOf('Companion') === 0 ? RELINK.Companion : RELINK.dj);
+      var row = el(a[1] ? 'div' : 'a', 'acct ' + (a[1] ? 'on' : 'off'));
+      if (!a[1]) {
+        if (fix.url) { row.href = fix.url; row.target = '_blank'; row.rel = 'noopener'; }
+        else { row.href = '#'; row.addEventListener('click', function (e) { e.preventDefault(); show(fix.view); }); }
+        row.title = fix.tip;
+      }
+      row.appendChild(chainIcon(a[1])); row.appendChild(document.createTextNode(a[0]));
+      if (!a[1]) row.appendChild(el('span', 'acct-fix', 'Relink'));
       box.appendChild(row);
     });
+    box.appendChild(readNowBtn());
+  }
+  var RELINK = {
+    'Apple Music': { url: 'https://music.apple.com/library', tip: 'Open Apple Music and sign in in Chrome on the computer Clean Crate runs on' },
+    'SoundCloud': { url: 'https://soundcloud.com/signin', tip: 'Sign in to SoundCloud in Chrome on the computer Clean Crate runs on' },
+    dj: { view: 'home', tip: 'Connect your DJ software on Home' },
+    Companion: { view: 'guide', tip: 'Start the Clean Crate companion on your computer' }
+  };
+  // "Read my libraries now": after cleaning a library by hand. The next idle moment reads both libraries;
+  // nothing in them is changed until that fresh read is in.
+  function readNowBtn() {
+    var P = prefs(), at = +P.readNowAt || 0, m = mirrorRec() || {}, readAt = m.apple && m.apple.at ? Date.parse(m.apple.at) : 0;
+    var wrap = el('div', 'read-now');
+    var b = el('button', 'ghost', 'Read my libraries now'); b.type = 'button';
+    b.addEventListener('click', function () { setPrefs({ readNowAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); });
+    wrap.appendChild(b);
+    if (at && at > readAt) wrap.appendChild(el('p', 'hint', 'Waiting to read: step away from the computer for a few minutes. Nothing in your libraries changes until this read is done.'));
+    return wrap;
   }
   setInterval(renderSideMe, 6000); setTimeout(renderSideMe, 300); setTimeout(renderSideMe, 2500);
   /* ---------- tours: the phone welcome runs once on its own; the desktop tour starts from Guide & tour ---------- */

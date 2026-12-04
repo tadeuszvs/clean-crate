@@ -466,6 +466,11 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
   #view-home > #home-health { grid-column: 2; grid-row: 2 / span 8; position: sticky; top: 30px; }
   .home-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+  a.acct { text-decoration: none; color: inherit; cursor: pointer; }
+  a.acct:hover .acct-fix, a.acct:focus .acct-fix { text-decoration: underline; }
+  .acct-fix { margin-left: auto; font-size: .78em; color: var(--accent-text); }
+  .read-now { margin-top: .8rem; }
+  .read-now .hint { margin-top: .4rem; }
 </style>
 </head>
 <body>

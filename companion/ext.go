@@ -17,7 +17,7 @@ import (
 )
 
 // Actions the extension handles today; the rest stay with the hourly engine until it can.
-var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add", "library_apple", "library_sc", "free_download", "playlist_remove (SoundCloud)"}
+var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add", "library_apple", "library_sc", "free_download", "playlist_remove (SoundCloud)", "library_playlist"}
 
 func byExtension(t todo) bool {
 	switch t.Type {

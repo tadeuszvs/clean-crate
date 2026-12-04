@@ -234,6 +234,16 @@ func TestExtensionEndpoints(t *testing.T) {
 	_, items, _ := getCrate()
 	currentItems = items
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { extensionHandler(w, r) })
+	// no fresh library reads yet: library changes wait, reads go first
+	rr0 := httptest.NewRecorder()
+	req0 := httptest.NewRequest("GET", "/todo", nil)
+	req0.Header.Set("Origin", "chrome-extension://abc")
+	h(rr0, req0)
+	if strings.Contains(rr0.Body.String(), "apple_add") || !strings.Contains(rr0.Body.String(), "library_apple") {
+		t.Fatal("changes before a fresh read: " + rr0.Body.String())
+	}
+	saveSnap("apple", []libSong{{A: "X", T: "Y"}})
+	saveSnap("sc", []libSong{{A: "U", T: "Gone"}})
 	// a web page can't use it
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/todo", nil)

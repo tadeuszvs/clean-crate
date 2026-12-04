@@ -384,14 +384,58 @@ func fullTodo(items []map[string]any) []todo {
 		}
 	}
 	t = append(t, djPlaylistTodos(items)...)
-	// once a day: read his Apple Music library and SoundCloud likes (read only) for the library check
-	if snapDue("apple") {
-		t = append(t, todo{Type: "library_apple", ID: "__library_apple", Track: "Apple Music library (read only)", On: "apple", URL: "https://music.apple.com/us/library/songs"})
+	// Check before changing (Dec 4): nothing in his libraries is changed unless both libraries were read
+	// (and the cross-reference rebuilt) in the last 3 hours, and after any "Read my libraries now" tap.
+	// Otherwise the changes wait and fresh reads go first.
+	readNow := readNowAt(items)
+	stale := func(which string) bool {
+		at := snapTime(which)
+		return at.IsZero() || time.Since(at) > 3*time.Hour || at.Before(readNow)
 	}
-	if snapDue("sc") {
-		t = append(t, todo{Type: "library_sc", ID: "__library_sc", Track: "SoundCloud likes (read only)", On: "sc", URL: "https://soundcloud.com/you/likes"})
+	var reads, rest []todo
+	held := 0
+	for _, x := range t {
+		if libraryChange[x.Type] && (stale("apple") || stale("sc")) {
+			held++
+			continue
+		}
+		rest = append(rest, x)
 	}
+	needRead := func(which string) bool {
+		return snapDue(which) || (held > 0 && stale(which)) || snapTime(which).Before(readNow)
+	}
+	if needRead("apple") {
+		reads = append(reads, todo{Type: "library_apple", ID: "__library_apple", Track: "Apple Music library (read only)", On: "apple", URL: "https://music.apple.com/us/library/songs"})
+	}
+	if needRead("sc") {
+		reads = append(reads, todo{Type: "library_sc", ID: "__library_sc", Track: "SoundCloud likes (read only)", On: "sc", URL: "https://soundcloud.com/you/likes"})
+	}
+	heldForRead = held
+	return append(reads, rest...)
+}
+
+var heldForRead int
+
+// the to-dos that change his libraries (everything else only reads, prices or downloads)
+var libraryChange = map[string]bool{"apple_add": true, "sc_like": true, "sc_unlike": true, "playlist_add": true, "playlist_remove": true}
+
+func snapTime(which string) time.Time {
+	var s libSnap
+	loadJSON(snapPath(which), &s)
+	t, _ := time.Parse(time.RFC3339, s.At)
 	return t
+}
+
+func readNowAt(items []map[string]any) time.Time {
+	for _, i := range items {
+		if str(i["id"]) == "__prefs" {
+			p, _ := i["prefs"].(map[string]any)
+			if ms := num(p["readNowAt"]); ms > 0 && ms < float64(time.Now().Add(time.Hour).UnixMilli()) {
+				return time.UnixMilli(int64(ms))
+			}
+		}
+	}
+	return time.Time{}
 }
 
 var smartLinkRe = regexp.MustCompile(`(?i)(^|//|\.)(ffm\.to|smarturl\.it|fanlink\.to|lnk\.to|linktr\.ee|show\.co|found\.ee|song\.link|odesli\.co|distrokid\.com|hypeurl\.co|orcd\.co|ditto\.fm|onerpm\.link)/`)
