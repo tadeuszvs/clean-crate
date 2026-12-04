@@ -81,7 +81,7 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		items := currentItems
 		mu.Unlock()
 		var out []todo
-		for _, t := range buildTodo(items) {
+		for _, t := range fullTodo(items) {
 			if byExtension(t) {
 				out = append(out, t)
 			}
