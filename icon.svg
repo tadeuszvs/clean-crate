@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#14121C"/>
-<circle cx="256" cy="222" r="134" fill="#ECE9F6"/>
-<circle cx="256" cy="222" r="96" fill="#C9C4E6"/>
-<circle cx="256" cy="222" r="44" fill="#FFB35C"/>
-<circle cx="256" cy="222" r="10" fill="#14121C"/>
-<rect x="104" y="290" width="304" height="140" rx="4" fill="#918EFF"/>
-<rect x="104" y="290" width="304" height="32" rx="4" fill="#B3B1FF"/>
-<rect x="152" y="354" width="208" height="28" rx="3" fill="#6A66E6"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#141618"/>
+<g transform="translate(64 40) scale(16)">
+<circle cx="12" cy="10.3" r="7.6" fill="#F5C400"/>
+<circle cx="12" cy="10.3" r="5.5" fill="none" stroke="#141618" stroke-width="0.6"/>
+<circle cx="12" cy="10.3" r="3.7" fill="none" stroke="#141618" stroke-width="0.6"/>
+<circle cx="12" cy="10.3" r="1.9" fill="#141618"/>
+<circle cx="12" cy="10.3" r="0.55" fill="#F5C400"/>
+<rect x="2.6" y="13.2" width="18.8" height="9" rx="1" fill="#141618" stroke="#F5C400" stroke-width="2.2"/>
+<path d="M2.6 17.7h18.8" stroke="#F5C400" stroke-width="2.2"/>
+</g></svg>
