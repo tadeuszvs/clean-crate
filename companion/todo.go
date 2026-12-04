@@ -82,9 +82,14 @@ func buildTodo(items []map[string]any) []todo {
 		}
 	}
 	// and everything in his actual Apple Music library (the daily read), so "Apple first" covers his whole library
+	// (only for choosing playlists: unliking because of it waits for his tap on the library check)
+	appleLib := map[string]bool{}
+	for k := range appleSongs {
+		appleLib[k] = true
+	}
 	if snap, ok := loadSnap("apple"); ok {
 		for _, x := range snap.Songs {
-			appleSongs[songKey(map[string]any{"q": x.A + " - " + x.T})] = true
+			appleLib[songKey(map[string]any{"q": x.A + " - " + x.T})] = true
 		}
 	}
 	appleFirst := true
@@ -195,7 +200,7 @@ func buildTodo(items []map[string]any) []todo {
 			on := ""
 			if appleDone {
 				on = "apple"
-			} else if (set(saved["sc"]) || str(i["from"]) == "soundcloud like") && !(appleFirst && appleSongs[songKey(i)]) {
+			} else if (set(saved["sc"]) || str(i["from"]) == "soundcloud like") && !(appleFirst && appleLib[songKey(i)]) {
 				on = "sc" // never a SoundCloud playlist for a song that lives in his Apple Music library
 			}
 			if pl := playlistFor(i); on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] {
