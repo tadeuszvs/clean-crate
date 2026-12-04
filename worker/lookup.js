@@ -30,47 +30,98 @@ export default {
     if (url.pathname === '/sync') return sync(request, url, env, cors);
     if (url.pathname === '/pair/new' || url.pathname === '/pair/claim') return pair(request, url, env, cors);
     if (url.pathname === '/suggest') return suggest(url, ctx, cors);
+    if (url.pathname === '/crate/lookup' && request.method === 'POST') return crateLookupRoute(url, env, ctx, cors);
     if (url.pathname.startsWith('/auto') || url.pathname.startsWith('/dig')) return autoRoute(request, url, env, cors);
     const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
     if (!q) return json({ error: 'Add ?q=Artist - Title' }, 400, cors);
 
-    const cacheKey = new Request('https://clean-crate-cache/v2?q=' + encodeURIComponent(q.toLowerCase()));
-    const cache = caches.default;
-    const hit = await cache.match(cacheKey);
-    if (hit) { const body = await hit.text(); return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Cache': 'hit' } }); }
-
-    const parsed = splitQuery(q);
-    const [bandcamp, beatport, qobuz, itunes, musicbrainz, soundcloud] = await Promise.all([
-      safe(() => searchBandcamp(parsed)),
-      safe(() => searchBeatport(parsed)),
-      safe(() => searchQobuz(parsed)),
-      safe(() => searchItunes(parsed)),
-      safe(() => searchMusicBrainz(parsed)),
-      safe(() => searchSoundcloud(parsed))
-    ]);
-    const e = encodeURIComponent(parsed.text);
-    const result = {
-      query: q,
-      parsed,
-      checkedAt: new Date().toISOString(),
-      sources: { bandcamp, beatport, qobuz, itunes, musicbrainz, soundcloud },
-      links: {
-        traxsource: 'https://www.traxsource.com/search/tracks?term=' + e,
-        juno: 'https://www.junodownload.com/search/?q%5Ball%5D%5B%5D=' + e,
-        soundcloud: 'https://soundcloud.com/search/sounds?q=' + e,
-        discogs: 'https://www.discogs.com/search/?q=' + e + '&type=release',
-        whosampled: 'https://www.whosampled.com/search/?q=' + e
-      }
-    };
-    result.best = pickBest(result.sources);
-    const body = JSON.stringify(result);
-    ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=' + CACHE_SECONDS } })));
-    return new Response(body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Cache': 'miss' } });
+    const r = await searchAll(q, ctx);
+    return new Response(r.body, { headers: { ...cors, 'Content-Type': 'application/json', 'X-Cache': r.hit ? 'hit' : 'miss' } });
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runAllCrates(env));
   }
 };
+
+/* ---------------- store search (the page's lookups and the background ones) ---------------- */
+async function searchAll(q, ctx) {
+  const cacheKey = new Request('https://clean-crate-cache/v2?q=' + encodeURIComponent(q.toLowerCase()));
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return { body: await hit.text(), hit: true };
+  const parsed = splitQuery(q);
+  const [bandcamp, beatport, qobuz, itunes, musicbrainz, soundcloud] = await Promise.all([
+    safe(() => searchBandcamp(parsed)),
+    safe(() => searchBeatport(parsed)),
+    safe(() => searchQobuz(parsed)),
+    safe(() => searchItunes(parsed)),
+    safe(() => searchMusicBrainz(parsed)),
+    safe(() => searchSoundcloud(parsed))
+  ]);
+  const e = encodeURIComponent(parsed.text);
+  const result = {
+    query: q,
+    parsed,
+    checkedAt: new Date().toISOString(),
+    sources: { bandcamp, beatport, qobuz, itunes, musicbrainz, soundcloud },
+    links: {
+      traxsource: 'https://www.traxsource.com/search/tracks?term=' + e,
+      juno: 'https://www.junodownload.com/search/?q%5Ball%5D%5B%5D=' + e,
+      soundcloud: 'https://soundcloud.com/search/sounds?q=' + e,
+      discogs: 'https://www.discogs.com/search/?q=' + e + '&type=release',
+      whosampled: 'https://www.whosampled.com/search/?q=' + e
+    }
+  };
+  result.best = pickBest(result.sources);
+  const body = JSON.stringify(result);
+  const put = cache.put(cacheKey, new Response(body, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=' + CACHE_SECONDS } }));
+  if (ctx && ctx.waitUntil) ctx.waitUntil(put); else await put;
+  return { body, hit: false };
+}
+
+/* ---------------- background lookups (Dec 3, 2026) ----------------
+   Songs added while no page is open (library check, streaming upgrades, likes) used to wait for someone to
+   open Clean Crate. Now the helper prices them itself with the page's own rules (lookup-item.js): a couple per
+   call, from the hourly run and whenever the companion asks. Only the looked-up song is written back. */
+async function crateIdFor(key) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  return 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function crateLookup(env, crateId, ctx, max) {
+  const LI = globalThis.LookupItem;
+  if (!LI || !env.CRATE) return { looked: 0, left: 0 };
+  const crate = await kvJson(env, crateId, { items: [] });
+  const queued = (crate.items || []).filter(i => i && !i.deleted && i.found === 'queued' && i.q)
+    .sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0) || (b.added || 0) - (a.added || 0));
+  const todo = queued.slice(0, max);
+  const done = [];
+  const fetchHelper = q => searchAll(q, ctx).then(r => JSON.parse(r.body));
+  const fetchJSON = u => fetch(u).then(r => r.json());
+  for (const it of todo) {
+    try { done.push(await LI.lookupItem(JSON.parse(JSON.stringify(it)), fetchHelper, fetchJSON)); }
+    catch (e) { const x = JSON.parse(JSON.stringify(it)); x.found = 'error'; x.checkedAt = Date.now(); done.push(x); }
+  }
+  if (!done.length) return { looked: 0, left: queued.length };
+  // write back only these songs, on the freshest copy we can read
+  const fresh = await kvJson(env, crateId, { items: [] });
+  const byId = new Map((fresh.items || []).map(i => [i.id, i]));
+  const now = Date.now();
+  for (const d of done) {
+    const cur = byId.get(d.id);
+    if (!cur || cur.deleted || cur.found !== 'queued') continue; // changed meanwhile: leave it
+    d.updatedAt = now; d.lookedUpBy = 'helper';
+    byId.set(d.id, d);
+  }
+  await env.CRATE.put(crateId, JSON.stringify({ items: [...byId.values()], savedAt: new Date().toISOString() }));
+  return { looked: done.length, left: queued.length - done.length };
+}
+async function crateLookupRoute(url, env, ctx, cors) {
+  const key = url.searchParams.get('key') || '';
+  if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
+  const n = Math.max(1, Math.min(3, parseInt(url.searchParams.get('n'), 10) || 2));
+  try { return json({ ok: true, ...(await crateLookup(env, await crateIdFor(key), ctx, n)) }, 200, { ...cors, 'Cache-Control': 'no-store' }); }
+  catch (e) { return json({ error: String(e.message || e).slice(0, 200) }, 500, cors); }
+}
 
 /* ---------------- search suggestions ---------------- */
 
@@ -526,6 +577,52 @@ const SC_API = 'https://api-v2.soundcloud.com';
 const GOOD_STYLE = /garage|ukg|2[\s-]?step|speed ?garage|bassline|4x4|uk ?funky|\bbreaks\b|bass ?house|uk ?bass|grime/;
 const BAD_STYLE = /drum ?(and|&|n|'n') ?bass|\bdnb\b|jungle|techno|trance|hardstyle|dubstep|hip ?hop|\brap\b|\btrap\b|phonk|amapiano|afro ?house|podcast|lo-?fi|ambient|r&b|rnb|country|metal|rock/;
 const DEFAULT_SEEDS = ['Oppidan', 'MPH', 'efan'];
+/* "Your sound" (Dec 3, 2026): each user tells Clean Crate their genres, top 3 artists right now, usual BPM
+   and their own artist name(s). That leads the dig; then tracks in their DJ playlists, then dig keeps/skips,
+   and last what they stream (so lofi for reading never reaches the dig). Saved in the crate's settings
+   record (__prefs.prefs.sound). Without one, the original UK garage defaults apply. */
+const GENRES = {
+  'UK Garage': { re: /garage|ukg|uk ?funky|4x4/, bc: 'uk-garage', bp: 'uk-garage-bassline/86' },
+  'Speed Garage': { re: /speed ?garage/, bc: 'speed-garage' },
+  'Bassline': { re: /bassline|niche/, bc: 'bassline', bp: 'uk-garage-bassline/86' },
+  '2-Step': { re: /2[\s-]?step/, bc: '2-step' },
+  'UK Funky': { re: /uk ?funky/, bc: 'uk-funky' },
+  'Bass House': { re: /bass ?house/, bc: 'bass-house', bp: 'bass-house/91' },
+  'House': { re: /(?<!bass |tech |afro |deep )house/, bc: 'house', bp: 'house/5' },
+  'Tech House': { re: /tech ?house/, bc: 'tech-house', bp: 'tech-house/11' },
+  'Afro House': { re: /afro ?house/, bc: 'afro-house', bp: 'afro-house/89' },
+  'Amapiano': { re: /amapiano/, bc: 'amapiano' },
+  'Techno': { re: /techno/, bc: 'techno', bp: 'techno-peak-time-driving/6' },
+  'Drum & Bass': { re: /drum ?(and|&|n|'n') ?bass|\bdnb\b|\bd&b\b|liquid|jump ?up/, bc: 'drum-and-bass', bp: 'drum-bass/1' },
+  'Jungle': { re: /jungle/, bc: 'jungle' },
+  'Dubstep': { re: /dubstep|riddim/, bc: 'dubstep', bp: 'dubstep/18' },
+  '140 / Grime': { re: /\b140\b|grime|uk ?bass/, bc: 'grime', bp: '140-deep-dubstep-grime/95' },
+  'Breaks': { re: /\bbreaks?\b|breakbeat/, bc: 'breakbeat', bp: 'breaks-breakbeat-uk-bass/9' },
+  'Jersey Club': { re: /jersey ?club/, bc: 'jersey-club' },
+  'Baile Funk': { re: /baile|funk carioca|brazilian funk/, bc: 'baile-funk' },
+  'Reggaeton': { re: /reggaeton|dembow|perreo/, bc: 'reggaeton' },
+  'Hip-Hop': { re: /hip ?hop|\brap\b|\btrap\b/, bc: 'hip-hop-rap' },
+  'R&B': { re: /r&b|\brnb\b|neo ?soul/, bc: 'r-b-soul' }
+};
+const NEVER_STYLE = /lo-?fi|ambient|study|sleep|meditation|podcast|chill ?hop|relax|piano cover|asmr/;
+const LEGACY_SOUND = { genres: ['UK Garage', 'Speed Garage', 'Bassline', '2-Step'], artists: [], bpmMin: 128, bpmMax: 142, me: [] };
+function soundOf(crate) {
+  const pr = ((crate && crate.items) || []).find(i => i.id === '__prefs');
+  const s = pr && pr.prefs && pr.prefs.sound;
+  if (!s || !(s.genres || []).length) return LEGACY_SOUND;
+  return { genres: s.genres.filter(g => GENRES[g]), artists: (s.artists || []).filter(Boolean).slice(0, 3), bpmMin: +s.bpmMin || 0, bpmMax: +s.bpmMax || 0, me: (s.me || []).filter(Boolean) };
+}
+function soundRes(sound) {
+  const good = sound.genres.map(g => GENRES[g].re.source).join('|') || 'garage';
+  const bad = Object.keys(GENRES).filter(g => sound.genres.indexOf(g) < 0).map(g => GENRES[g].re.source).join('|');
+  return { good: new RegExp(good), bad: bad ? new RegExp(bad) : null };
+}
+function bpmIn(b, sound) {
+  if (b == null || !sound.bpmMin || !sound.bpmMax) return true;
+  const lo = sound.bpmMin - 2, hi = sound.bpmMax + 2;
+  return (b >= lo && b <= hi) || (b * 2 >= lo && b * 2 <= hi) || (b / 2 >= lo && b / 2 <= hi);
+}
+function isMe(name, sound) { const n = norm(name); return !!n && sound.me.some(m => norm(m) === n || n.split(' ').indexOf(norm(m)) >= 0 && norm(m).length > 3); }
 
 async function sha(key) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
@@ -708,10 +805,11 @@ function scTrack(t) {
     bpm: bpmFrom((t.title || '') + ' ' + (t.tag_list || '') + ' ' + (t.description || '').slice(0, 400)), via: []
   };
 }
-function styleOk(c) {
+function styleOk(c, sound) {
   const hay = (c.genre + ' ' + (c.tags || []).join(' ') + ' ' + c.title + ' ' + (c.label || '')).toLowerCase();
-  const good = GOOD_STYLE.test(hay), bad = BAD_STYLE.test(hay);
-  return { good, bad, unknown: !c.genre && !(c.tags || []).length };
+  const R = soundRes(sound || LEGACY_SOUND);
+  const good = R.good.test(hay), bad = (R.bad ? R.bad.test(hay) : false) || NEVER_STYLE.test(hay);
+  return { good, bad, never: NEVER_STYLE.test(hay), unknown: !c.genre && !(c.tags || []).length };
 }
 function bpmOk(b) { return b == null || (b >= 128 && b <= 142); }
 function songKey(c) { return norm(c.artist) + '|' + norm(String(c.title).replace(/\s*[\(\[][^\)\]]*(original|extended|mix|edit)[^\)\]]*[\)\]]/ig, '')); }
@@ -846,10 +944,11 @@ function findTrackArrays(o, out, depth) {
   if (Array.isArray(o)) { if (o.length && o[0] && (o[0].track_name !== undefined || o[0].name !== undefined) && o[0].bpm !== undefined) out.push(o); else o.forEach(x => findTrackArrays(x, out, depth + 1)); return; }
   for (const k in o) findTrackArrays(o[k], out, depth + 1);
 }
-async function beatportChart(ctx, list) {
+async function beatportChart(ctx, list, path, genreName) {
+  path = path || 'uk-garage-bassline/86'; genreName = genreName || 'UK Garage / Bassline';
   ctx.used++;
   const newest = list === 'new';
-  const r = await get('https://www.beatport.com/genre/uk-garage-bassline/86/' + (newest ? 'tracks?per_page=100&order_by=-publish_date' : 'top-100'));
+  const r = await get('https://www.beatport.com/genre/' + path + '/' + (newest ? 'tracks?per_page=100&order_by=-publish_date' : 'top-100'));
   if (!r.ok) return [];
   const html = await r.text();
   const m = html.match(/<script id="__NEXT_DATA__" type="application\/json"[^>]*>([\s\S]*?)<\/script>/);
@@ -868,10 +967,10 @@ async function beatportChart(ctx, list) {
       id: 'bp:' + tid, src: 'bp', title, artist, uploader: label || '',
       url: 'https://www.beatport.com/track/' + (t.slug || norm(tname).replace(/ /g, '-') || 'track') + '/' + tid,
       art: img ? String(img).replace(/\{w\}x\{h\}|\d+x\d+/, '250x250') : null, preview: t.sample_url || null,
-      dur: t.length_ms ? Math.round(t.length_ms / 1000) : null, genre: 'UK Garage / Bassline', tags: ['uk garage'],
+      dur: t.length_ms ? Math.round(t.length_ms / 1000) : null, genre: genreName, tags: [genreName.toLowerCase()],
       created: String(t.publish_date || t.new_release_date || '').slice(0, 10), likes: 0, plays: 0, free: false,
       label, bpm, key: t.key_name || (t.key && t.key.name) || null,
-      price: t.price && t.price.value ? '$' + Number(t.price.value).toFixed(2) : null, via: [newest ? 'new on Beatport' : 'Beatport UKG chart']
+      price: t.price && t.price.value ? '$' + Number(t.price.value).toFixed(2) : null, via: [newest ? 'new on Beatport' : 'Beatport ' + genreName + ' chart']
     };
   }).filter(t => t.title && t.artist);
 }
@@ -892,7 +991,7 @@ async function bandcampDiscover(ctx, tag, slice) {
       id: 'bc:' + pd.id, src: 'bc', bcid: pd.id, title: pd.title, artist: pd.artistName || x.bandName || '', uploader: x.bandName || '',
       url: String(pd.url || x.itemUrl || '').split('?')[0], release: String(x.itemUrl || '').split('?')[0],
       art: pd.artId || (x.primaryImage && x.primaryImage.imageId) ? 'https://f4.bcbits.com/img/a' + (pd.artId || x.primaryImage.imageId) + '_9.jpg' : null,
-      dur: pd.duration ? Math.round(pd.duration) : null, genre: 'UK Garage', tags: [tag.replace(/-/g, ' ')],
+      dur: pd.duration ? Math.round(pd.duration) : null, genre: tag.replace(/-/g, ' '), tags: [tag.replace(/-/g, ' ')],
       created: String(x.releaseDate || '').slice(0, 10), likes: 0, plays: 0, free: !!x.isFreeDownload, label: x.bandName || null, bpm: null,
       price: amt && x.price.currency === 'USD' ? '$' + amt.toFixed(2) : null, via: [label]
     };
@@ -902,11 +1001,14 @@ async function bandcampDiscover(ctx, tag, slice) {
 /* ---------- the weekly dig ---------- */
 function addCand(st, c, via) {
   if (!c) return;
-  const style = styleOk(c);
-  if (style.bad && !/garage|ukg|2 ?step|bassline/.test((c.genre + ' ' + c.tags.join(' ')).toLowerCase())) return;
+  const sound = st.sound || LEGACY_SOUND;
+  const style = styleOk(c, sound);
+  if (style.never) return;
+  if (style.bad && !style.good) return;
   if (!style.good && !style.unknown) return;
   if (c.dur && (c.dur < 100 || c.dur > 480)) return;
-  if (!bpmOk(c.bpm)) return;
+  if (!bpmIn(c.bpm, sound)) return;
+  if (isMe(c.artist, sound) || isMe(c.uploader, sound)) return;
   const k = songKey(c);
   const cur = st.cand[k];
   if (cur) { if (via && cur.via.indexOf(via) < 0) cur.via.push(via); if (!cur.preview && c.preview) cur.preview = c.preview; if (!cur.bpm && c.bpm) cur.bpm = c.bpm; if (c.free) cur.free = true; return; }
@@ -927,7 +1029,7 @@ async function resolveUser(env, ctx, name) {
   return users[name.toLowerCase()];
 }
 async function runStep(env, ctx, st, step) {
-  if (step.k === 'beatport') { (await beatportChart(ctx, step.list)).forEach(c => addCand(st, c, null)); return; }
+  if (step.k === 'beatport') { (await beatportChart(ctx, step.list, step.path, step.genre)).forEach(c => addCand(st, c, null)); return; }
   if (step.k === 'bandcamp') { (await bandcampDiscover(ctx, step.tag, step.slice)).forEach(c => addCand(st, c, null)); return; }
   if (step.k === 'related') {
     const j = await sc(env, ctx, '/tracks/' + step.id + '/related', { limit: 20 });
@@ -949,37 +1051,53 @@ async function runStep(env, ctx, st, step) {
 /* What he plays (Dec 3, 2026): the companion puts his library index in the crate as "__library", with the
    artists he has played most (from his Rekordbox collection export). Those artists seed the dig too, picks
    by them score higher, and songs already in his DJ folder never show up. */
-async function libraryOf(env, cfg) {
-  if (!cfg || !cfg.crateId) return null;
+async function crateBits(env, cfg) {
+  if (!cfg || !cfg.crateId) return { lib: null, sound: LEGACY_SOUND };
   const crate = await kvJson(env, cfg.crateId, { items: [] });
-  return (crate.items || []).find(i => i.id === '__library') || null;
+  return { lib: (crate.items || []).find(i => i.id === '__library') || null, sound: soundOf(crate) };
 }
 function playedArtists(lib) {
   return ((lib && lib.played && lib.played.artists) || []).filter(a => a && a.a && a.n > 0);
 }
-function planSteps(cfg, taste, status, lib) {
-  const seeds = (cfg.seeds && cfg.seeds.length ? cfg.seeds : DEFAULT_SEEDS).slice();
-  const have = new Set(seeds.map(norm));
-  playedArtists(lib).slice(0, 4).forEach(a => { if (!have.has(norm(a.a))) { seeds.push(a.a); have.add(norm(a.a)); } });
-  Object.entries(taste.artists || {}).filter(([n, w]) => w >= 2 && !have.has(n)).sort((a, b) => b[1] - a[1]).slice(0, 6).forEach(([n]) => { seeds.push(n); have.add(n); });
+function playlistArtists(lib) {
+  return ((lib && lib.playlistArtists) || []).filter(a => a && a.a && a.n > 0);
+}
+function planSteps(cfg, taste, status, bits) {
+  bits = bits || { lib: null, sound: LEGACY_SOUND };
+  const sound = bits.sound, lib = bits.lib;
+  const seeds = [], have = new Set();
+  const push = n => { if (n && !have.has(norm(n)) && !isMe(n, sound)) { seeds.push(n); have.add(norm(n)); } };
+  sound.artists.forEach(push);                                   // 1. what he told us
+  (sound === LEGACY_SOUND && cfg.seeds && cfg.seeds.length ? cfg.seeds : sound === LEGACY_SOUND ? DEFAULT_SEEDS : cfg.seeds || []).forEach(push);
+  playlistArtists(lib).slice(0, 5).forEach(a => push(a.a));      // 2. his DJ playlists
+  Object.entries(taste.artists || {}).filter(([n, w]) => w >= 2).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([n]) => push(n)); // 3. dig keeps
+  playedArtists(lib).slice(0, 2).forEach(a => push(a.a));
   const steps = seeds.slice(0, 14).map(name => ({ k: 'seed', name }));
-  (status.recentLikes || []).slice(0, 6).forEach(id => steps.push({ k: 'related', id }));
-  steps.push({ k: 'beatport' }, { k: 'beatport', list: 'new' });
-  [['uk-garage', 'new'], ['uk-garage', 'top'], ['bassline', 'new'], ['speed-garage', 'new']].forEach(([tag, slice]) => steps.push({ k: 'bandcamp', tag, slice }));
+  (status.recentLikes || []).slice(0, 4).forEach(id => steps.push({ k: 'related', id }));   // 4. streaming likes, weakest
+  const gs = sound.genres.length ? sound.genres : LEGACY_SOUND.genres;
+  const bpPaths = [...new Set(gs.map(g => GENRES[g].bp).filter(Boolean))].slice(0, 2);
+  bpPaths.forEach(path => { const g = gs.find(x => GENRES[x].bp === path); steps.push({ k: 'beatport', path, genre: g }, { k: 'beatport', list: 'new', path, genre: g }); });
+  const tags = [...new Set(gs.map(g => GENRES[g].bc).filter(Boolean))].slice(0, 4);
+  tags.forEach((tag, i) => { steps.push({ k: 'bandcamp', tag, slice: 'new' }); if (i === 0) steps.push({ k: 'bandcamp', tag, slice: 'top' }); });
   return steps;
 }
-function scoreCand(c, taste, likedIds, played) {
+function scoreCand(c, taste, likedIds, played, extra) {
   let s = 0;
-  if (played && (played.has(norm(c.artist)) || played.has(norm(c.uploader)))) s += 2.5;
+  extra = extra || {};
+  const ca = norm(c.artist), cu = norm(c.uploader);
+  const hit = set => set && (set.has(ca) || set.has(cu) || [...set].some(n => n.length > 3 && (ca.split(' ').join(' ').indexOf(n) >= 0)));
+  if (hit(extra.top)) s += 6;                                     // his top 3 right now
+  if (extra.pl) { const n = Math.max(extra.pl.get(ca) || 0, extra.pl.get(cu) || 0); if (n) s += Math.min(4, 1 + Math.log2(n)); }
+  if (played && (played.has(ca) || played.has(cu))) s += 1.5;
   const STORE = /Beatport|Bandcamp/;
   const vias = c.via.filter(v => !STORE.test(v));
   s += 2.2 * Math.min(vias.length, 4);
   if (c.via.some(v => STORE.test(v))) s += 2.2;
   if (vias.some(v => /^similar/.test(v))) s += 1.5;
   if (c.style === 'match') s += 2; else s -= 1;
-  if (c.bpm && c.bpm >= 130 && c.bpm <= 140) s += 1.5;
+  if (c.bpm && extra.sound && extra.sound.bpmMin && bpmIn(c.bpm, extra.sound)) s += 1.5; else if (c.bpm && !extra.sound && c.bpm >= 130 && c.bpm <= 140) s += 1.5;
   const aw = Math.max((taste.artists || {})[norm(c.artist)] || 0, (taste.artists || {})[norm(c.uploader)] || 0);
-  s += Math.max(-4, Math.min(6, aw));
+  s += Math.max(-4, Math.min(3, aw));
   (c.tags || []).slice(0, 8).forEach(t => { s += Math.max(-1, Math.min(1.5, ((taste.tags || {})[t] || 0) * 0.5)); });
   const age = c.created ? (Date.now() - Date.parse(c.created)) / 864e5 : 9999;
   s += age < 60 ? 2.5 : age < 180 ? 1.5 : age < 400 ? 0.5 : -1;
@@ -995,7 +1113,11 @@ async function finishDig(env, cfg, st) {
   const crateKeys = new Set((crate.items || []).map(i => norm(i.q)));
   const lib = (crate.items || []).find(i => i.id === '__library');
   ((lib && lib.tracks) || []).forEach(t => { if (t.t) { crateKeys.add(norm((t.a ? t.a + ' - ' : '') + t.t)); if (t.a && t.t.length >= 10 && /\s/.test(t.t)) crateKeys.add(norm(t.t)); } });
+  const sound = soundOf(crate);
   const playedList = playedArtists(lib), played = new Set(playedList.map(a => norm(a.a)));
+  const pl = new Map(playlistArtists(lib).map(a => [norm(a.a), a.n]));
+  const top = new Set(sound.artists.map(norm));
+  const extra = { top, pl, sound };
   const size = cfg.digSize || 25;
   const last = (taste.history || []).slice(-1)[0];
   // Fewer than 3 keepers last week: play it safer. More than 6: take more chances.
@@ -1003,7 +1125,8 @@ async function finishDig(env, cfg, st) {
   const pool = Object.values(st.cand)
     .filter(c => !seenDig.ids[c.id] && !likes.ids[c.id] && !crateKeys.has(norm(c.artist + ' - ' + c.title)) && !crateKeys.has(norm(c.title)))
     .filter(c => c.style === 'match' || c.via.length >= 2)
-    .map(c => ({ ...c, score: scoreCand(c, taste, null, played), via: played.has(norm(c.artist)) || played.has(norm(c.uploader)) ? ['you play ' + (c.artist || c.uploader) + ' a lot'].concat(c.via) : c.via }))
+    .filter(c => !isMe(c.artist, sound) && !isMe(c.uploader, sound) && bpmIn(c.bpm, sound) && !styleOk(c, sound).never)
+    .map(c => ({ ...c, score: scoreCand(c, taste, null, played, extra), via: (top.has(norm(c.artist)) ? ['one of your top artists'] : pl.has(norm(c.artist)) ? ['in your DJ playlists'] : played.has(norm(c.artist)) || played.has(norm(c.uploader)) ? ['you play ' + (c.artist || c.uploader) + ' a lot'] : []).concat(c.via) }))
     .sort((a, b) => b.score - a.score);
   const picks = [], perArtist = {};
   // Dig wider than SoundCloud: about a third of the picks come from Beatport and Bandcamp when they have matches.
@@ -1046,11 +1169,11 @@ async function runDig(env, cfg, ctx, status, force) {
     if (cur && cur.week === week && !force) return 'ready';
     if (!force && !inBuildWindow(now)) return 'waiting';
     const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
-    st = { week, steps: planSteps(cfg, taste, status, await libraryOf(env, cfg)), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
+    { const bits = await crateBits(env, cfg); st = { week, steps: planSteps(cfg, taste, status, bits), sound: bits.sound, done: false, cand: {}, attempts: 0, startedAt: now.toISOString() }; }
   } else if (st.done) {
     if (!force) return 'ready';
     const taste = await kvJson(env, 'auto:taste', { artists: {}, tags: {}, history: [] });
-    st = { week, steps: planSteps(cfg, taste, status, await libraryOf(env, cfg)), done: false, cand: {}, attempts: 0, startedAt: now.toISOString() };
+    { const bits = await crateBits(env, cfg); st = { week, steps: planSteps(cfg, taste, status, bits), sound: bits.sound, done: false, cand: {}, attempts: 0, startedAt: now.toISOString() }; }
   }
   // Save before heavy work, so a step that keeps failing is skipped after two tries.
   st.attempts = (st.attempts || 0) + 1;
@@ -1070,6 +1193,9 @@ async function runDig(env, cfg, ctx, status, force) {
 // only so many requests per run).
 async function runAllCrates(env) {
   const out = { main: await runAuto(env, { budget: 30 }) };
+  const crates = [...new Set([(await kvJson(env, 'auto:config', {})).crateId].concat(await kvJson(env, 'auto:crates', [])).filter(Boolean))];
+  out.lookups = [];
+  for (const id of crates.slice(0, 3)) { try { out.lookups.push(await crateLookup(env, id, null, 1)); } catch (e) {} }
   const legacy = await kvJson(env, 'auto:config', null);
   const others = (await kvJson(env, 'auto:crates', [])).filter(c => !legacy || c !== legacy.crateId);
   if (others.length) {

@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.32"
+const version = "companion-1.33"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -369,6 +369,7 @@ func tick(force bool) bool {
 	if err := saveCrate(patches); err != nil {
 		log.Println("crate save:", err)
 	}
+	askHelperLookups(items)
 	if len(logRows) > 0 && !cfg.DryRun {
 		var b bytes.Buffer
 		w := csv.NewWriter(&b)
@@ -839,4 +840,33 @@ func lowMode(items []map[string]any) string {
 		return m
 	}
 	return "separate"
+}
+
+var lastHelperLookup time.Time
+
+// askHelperLookups: crate songs waiting to be priced (found "queued") are looked up by the helper with the
+// page's own rules; this just nudges it once a minute while there are some (Dec 3, 2026).
+func askHelperLookups(items []map[string]any) {
+	if cfg.DryRun || cfg.SyncURL == "" || time.Since(lastHelperLookup) < 55*time.Second {
+		return
+	}
+	n := 0
+	for _, i := range items {
+		if b, _ := i["deleted"].(bool); !b && str(i["found"]) == "queued" {
+			n++
+		}
+	}
+	if n == 0 || !strings.Contains(cfg.SyncURL, "/sync?") {
+		return
+	}
+	lastHelperLookup = time.Now()
+	u := strings.Replace(cfg.SyncURL, "/sync?", "/crate/lookup?", 1) + "&n=3"
+	go func() {
+		r, err := (&http.Client{Timeout: 90 * time.Second}).Post(u, "application/json", nil)
+		if err != nil {
+			log.Println("helper lookups:", err)
+			return
+		}
+		r.Body.Close()
+	}()
 }

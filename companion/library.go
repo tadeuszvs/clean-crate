@@ -280,7 +280,10 @@ func buildLibrary(items []map[string]any, rb map[string]any) map[string]any {
 	rec["sources"] = srcNames
 	if len(sources) > 0 {
 		deltas, days := playDeltas(sources[0].Name, sources[0].At, sources[0].Tracks)
-		rec["played"] = playedSummary(sources[0].Tracks, deltas, days, sources[0].Name)
+		rec["played"] = playedSummary(sources[0].Tracks, deltas, days, sources[0].Name, soundMe(items))
+	}
+	if pa := playlistArtists(items, rb, sources, out); len(pa) > 0 {
+		rec["playlistArtists"] = pa
 	}
 	if rb != nil {
 		st := strayFiles(rb, names)
@@ -320,7 +323,7 @@ func strayFiles(rb map[string]any, inLib map[string]bool) []any {
 // with one it's all-time plays, with recently added tracks counting more (Rekordbox exports have no
 // last-played date). Collabs credit each artist ("Oppidan & Pocket" counts for Oppidan), real duos
 // stay whole ("Chase & Status"), and remixers get credit ("Thank You (MPH Remix)" counts for MPH).
-func playedSummary(tracks map[string]rbExpTrack, deltas map[string]int, days int, src string) map[string]any {
+func playedSummary(tracks map[string]rbExpTrack, deltas map[string]int, days int, src string, me map[string]bool) map[string]any {
 	credit := creditsFor(tracks)
 	now := time.Now()
 	type pc struct {
@@ -362,6 +365,9 @@ func playedSummary(tracks map[string]rbExpTrack, deltas map[string]int, days int
 	for _, x := range list {
 		for _, a := range credit(x.a, x.t) {
 			k := normText(a)
+			if me[k] {
+				continue // his own tracks aren't taste
+			}
 			score[k] += x.w
 			plays[k] += x.n
 			if names[k] == "" || strings.ToLower(names[k]) == names[k] {

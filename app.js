@@ -1,5 +1,8 @@
 (function () {
   'use strict';
+  var LI = window.LookupItem, nTok = LI.nTok, officialUrl = LI.officialUrl, officialFree = LI.officialFree, cleanQuery = LI.cleanQuery,
+    applyLookup = LI.applyLookup, sourcesFrom = LI.sourcesFrom;
+  function withSimpleRetry(q, data) { return LI.withSimpleRetry(q, data, fetchHelper); }
   var $ = function (id) { return document.getElementById(id); };
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
@@ -160,24 +163,6 @@
   function removeItem(item) { item.deleted = true; commit(item); }
   /* A track leaves the crate once a Club ready or Good enough copy is in Rekordbox Assets. */
   /* A free file counts only when it comes from the artist (or their label's link page), not a random re-upload. */
-  function nTok(x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, ''); }
-  function officialUrl(url, i) {
-    var u; try { u = new URL(url); } catch (e) { return false; }
-    var host = u.hostname.replace(/^www\./, ''), seg = u.pathname.split('/').filter(Boolean)[0] || '';
-    var who = /bandcamp\.com$/.test(host) ? host.split('.')[0] : /^(soundcloud\.com|hypeddit\.com|on\.soundcloud\.com|toneden\.io|backstaged\.io|droploud\.net)$/.test(host) ? seg : null;
-    if (who === null) return true; // stores (Beatport, Qobuz, Apple), label smart links (lnk.to, ffm.to), label sites
-    if (/unofficial|fanpage|fan-page|archive|reupload|re-upload/i.test(who)) return false;
-    var w = nTok(who); if (w.length < 3) return false;
-    var src = (i.artist || '') + ',' + (i.q || '').split(' - ')[0] + ',' + (i.title || '');
-    var mix = (String(i.q || '').match(/\(([^)]*?)\s+(remix|edit|bootleg|dub|flip|vip|rework|refix)\)/i) || [])[1] || '';
-    return (src + ',' + mix).split(/,|&| x | and | feat\.? | ft\.? |\//i).map(nTok).filter(function (a) { return a.length >= 3; })
-      .some(function (a) { return w.indexOf(a) >= 0 || a.indexOf(w) >= 0; });
-  }
-  function officialFree(i) {
-    var b = i.best; if (!b || !b.free || !b.url) return false;
-    if (!(b.match === 'exact' || b.match === 'same song')) return false;
-    return officialUrl(b.url, i);
-  }
   function markFree() {
     var n = 0;
     state.items.forEach(function (i) {
@@ -585,91 +570,15 @@
 
   /* =========================================================== lookups */
   /* Search with the song's real name: drop producer credits, video tags, emojis and leak/rip junk. */
-  function cleanQuery(q) {
-    var s = String(q || '');
-    s = s.replace(/https?:\/\/\S+|discord\.gg\/\S+/gi, ' ');
-    s = s.replace(/[\(\[][^\)\]]*(prod|produced|official|video|audio|visualizer|lyric|cdq|hq|remaster|free ?d(own)?l(oad)?|out now|leak)[^\)\]]*[\)\]]/gi, ' ');
-    s = s.replace(/\b(prod(\.|uced)?( by)?|produced by)\s+[^\-–—\(\[]*$/i, ' ');
-    s = s.replace(/\(?\s*free (download|dl)\s*\)?|\bcdq\b|\bhq\b/gi, ' ');
-    s = s.replace(/[*+#~|•✧･ﾟ:]+/g, ' ').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ');
-    s = s.replace(/^\s*\d{1,2}\s*[-.]?\s+(?=\S)/, '').replace(/["“”]/g, '');
-    s = s.replace(/\s+([\-–—])\s+/, ' - ').replace(/\s{2,}/g, ' ').trim();
-    return s.length >= 3 ? s : String(q || '');
-  }
   function fetchHelper(query) {
     return fetch(Core.HELPER + '?q=' + encodeURIComponent(query)).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
   }
   /* Beatport and Bandcamp search come back empty for long multi-artist queries ("A, B & C - Title (feat. D)").
      When neither store found the track, search again with the first artist and the plain title, and use those
      store results (found Dec 2, 2026: Eats Everything "Moonblower", Cloonee "Pegao" were missed this way). */
-  function simpleQuery(q) {
-    var parts = String(q).split(/\s+[-–—]\s+/);
-    if (parts.length < 2) return null;
-    var artist = parts[0].split(/\s*,\s*|\s+&\s+|\s+x\s+|\s+and\s+|\s+feat\.?\s+|\s+ft\.?\s+|\s+vs\.?\s+|\s+with\s+/i)[0].trim();
-    var title = parts.slice(1).join(' - ').replace(/[\(\[]\s*(feat|ft|with)\.?[^\)\]]*[\)\]]/gi, ' ').replace(/\s+(feat|ft)\.?\s+.*$/i, '').replace(/\s{2,}/g, ' ').trim();
-    var sq = artist + ' - ' + title;
-    return sq !== q && artist && title ? sq : null;
-  }
-  function storeHit(data) {
-    var src = data && data.sources || {};
-    return ['beatport', 'bandcamp'].some(function (k) { return ((src[k] && src[k].items) || []).some(function (i) { return i.match === 'exact' || i.match === 'same song'; }); });
-  }
-  function withSimpleRetry(q, data) {
-    var sq = simpleQuery(q);
-    if (!data || !sq || storeHit(data)) return data;
-    return fetchHelper(sq).then(function (alt) {
-      if (!alt || !alt.sources) return data;
-      ['beatport', 'bandcamp', 'qobuz'].forEach(function (k) {
-        var mine = data.sources[k], theirs = alt.sources[k];
-        if (theirs && theirs.items && theirs.items.length && !((mine && mine.items) || []).some(function (i) { return i.match === 'exact' || i.match === 'same song'; })) data.sources[k] = theirs;
-      });
-      return data;
-    }, function () { return data; });
-  }
   function fetchApple(query) {
     return fetch('https://itunes.apple.com/search?entity=song&limit=10&country=US&term=' + encodeURIComponent(query.replace(/\s+[-–—]\s+/, ' ')))
       .then(function (r) { return r.json(); }).then(function (j) { return Core.appleItems(j, query); }).catch(function () { return []; });
-  }
-  function applyLookup(item, data, apple) {
-    var vm = Core.viewModel(data, apple);
-    item.checkedAt = Date.now();
-    if (!data) { item.found = 'error'; return vm; }
-    var hasLossless = vm.rows.some(function (r) { return !r.none && r.lossless; });
-    item.found = vm.best || hasLossless ? 'ok' : 'none';
-    var b = data.best;
-    item.best = b ? { store: Core.storeName(b.store), url: b.url, free: !!b.free, price: b.price ? b.price.display : null, priceValue: b.free ? 0 : (b.price && (!b.price.currency || b.price.currency === 'USD') ? b.price.value : null), quality: b.quality || null, match: b.match } : null;
-    if (item.best && (item.best.free ? !officialFree(item) : !officialUrl(item.best.url, item))) {
-      /* The pick is a re-upload or resale by someone other than the artist or label: point at the cheapest real store copy instead. */
-      item.unofficialFree = item.best.url;
-      var paid = vm.rows.filter(function (r) { return !r.none && !r.free && r.lossless && r.url && r.price && (r.match === 'exact' || r.match === 'same song') && officialUrl(r.url, item); })
-        .map(function (r) { var v = parseFloat(String(r.price).replace(/[^0-9.]/g, '')); return { r: r, v: isNaN(v) ? 99 : v }; }).sort(function (a, c) { return a.v - c.v; })[0];
-      item.best = paid ? { store: paid.r.store, url: paid.r.url, free: false, price: paid.r.price, priceValue: /^\$/.test(paid.r.price) ? paid.v : null, quality: paid.r.detail || null, match: paid.r.match } : null;
-      hasLossless = !!paid;
-      item.found = paid ? 'ok' : 'none';
-    }
-    item.freeOk = !!(item.best && item.best.free);
-    if (!item.best && !hasLossless) {
-      /* Best version available: no lossless anywhere, so point at the store copy (Apple AAC 256 kbps). */
-      var lossy = vm.rows.filter(function (r) { return !r.none && !r.sc && !r.lossless && r.url && r.price && (r.match === 'exact' || r.match === 'same song'); })[0];
-      if (lossy) {
-        var pv = parseFloat(String(lossy.price).replace(/[^0-9.]/g, ''));
-        item.best = { store: lossy.store, url: lossy.url, free: false, price: lossy.price, priceValue: isNaN(pv) ? null : pv, quality: 'AAC 256 kbps · best version available', match: lossy.match, lossy: true };
-        item.found = 'ok';
-      }
-    }
-    item.scOnly = item.found === 'none' && (vm.rows.some(function (r) { return r.sc && (r.match === 'exact' || r.match === 'same song'); }) || /^sc\d+$/.test(item.id));
-    if (!item.best && hasLossless) {
-      var r0 = vm.rows.filter(function (r) { return !r.none && r.lossless; })[0];
-      item.lead = { store: r0.store, url: r0.url };
-    } else item.lead = null;
-    if (!vm.facts && data.best && data.best.artist && data.best.title && !item.title) { item.title = data.best.title; item.artist = data.best.artist; }
-    if (vm.facts) {
-      item.title = vm.facts.title || item.title; item.artist = vm.facts.artist || item.artist;
-      item.bpm = vm.facts.bpm || item.bpm || null;
-      if (vm.facts.key) { var kd = Core.keyFromName(vm.facts.key); if (kd) { item.keyName = kd.name; item.camelot = kd.camelot; } }
-      item.year = vm.facts.year || item.year || null;
-    }
-    return vm;
   }
   function lookupItem(item, opts) {
     opts = opts || {};
@@ -842,9 +751,6 @@
       wrap.appendChild(list);
       box.appendChild(wrap);
     });
-  }
-  function sourcesFrom(vm) {
-    return vm.rows.filter(function (r) { return !r.none; }).map(function (r) { return { store: r.store, title: r.title, artist: r.artist, url: r.url, page: r.page || null, sc: !!r.sc, price: r.price || null, free: !!r.free, lossless: !!r.lossless, match: r.match, detail: r.detail || null }; });
   }
   function bestCard(vm) {
     var b = el('div', 'best' + (vm.best.free ? ' free' : ''));
@@ -2410,6 +2316,66 @@
     }
   }
 
+  /* =========================================================== Your sound (Dec 3, 2026) */
+  // The first judge of taste is the user: genres, top 3 artists right now, usual BPM, and their own artist
+  // name(s) (never counted as taste). The weekly dig reads it from the crate's settings.
+  var SOUND_GENRES = ['UK Garage', 'Speed Garage', 'Bassline', '2-Step', 'UK Funky', 'Bass House', 'House', 'Tech House', 'Afro House', 'Amapiano', 'Techno',
+    'Drum & Bass', 'Jungle', 'Dubstep', '140 / Grime', 'Breaks', 'Jersey Club', 'Baile Funk', 'Reggaeton', 'Hip-Hop', 'R&B'];
+  function soundSet() { var s = prefs().sound; return !!(s && s.genres && s.genres.length); }
+  var soundEditing = false;
+  function renderSound() {
+    var box = $('home-sound'); if (!box) return; box.textContent = '';
+    var S = prefs().sound || {}, set = soundSet();
+    box.appendChild(el('h3', null, 'Your sound'));
+    if (set && !soundEditing) {
+      var bits = [S.genres.join(', ')];
+      if (S.bpmMin && S.bpmMax) bits.push(S.bpmMin + '–' + S.bpmMax + ' BPM');
+      if ((S.artists || []).length) bits.push('top right now: ' + S.artists.join(', '));
+      if ((S.me || []).length) bits.push('you: ' + S.me.join(', '));
+      box.appendChild(el('p', 'hint', bits.join(' · ') + '. Your weekly dig starts from this, then your DJ playlists, then what you keep and skip.'));
+      var e = el('button', 'linkish', 'Edit'); e.type = 'button'; e.addEventListener('click', function () { soundEditing = true; renderSound(); }); box.appendChild(e);
+      return;
+    }
+    soundEditing = true;
+    box.appendChild(el('p', 'hint', 'Tell Clean Crate what you play. This leads your weekly dig; what you stream to relax never does.'));
+    var picked = {}; (S.genres || []).forEach(function (g) { picked[g] = 1; });
+    box.appendChild(el('p', 'sound-label', 'Genres you play'));
+    var chips = el('div', 'chips-pick');
+    SOUND_GENRES.forEach(function (g) {
+      var c = el('button', 'chip', g); c.type = 'button'; c.setAttribute('aria-pressed', picked[g] ? 'true' : 'false');
+      c.addEventListener('click', function () { picked[g] = !picked[g]; c.setAttribute('aria-pressed', picked[g] ? 'true' : 'false'); });
+      chips.appendChild(c);
+    });
+    box.appendChild(chips);
+    var played = ((libRec() || {}).played || {}).artists || [];
+    box.appendChild(el('p', 'sound-label', 'Your top 3 artists right now'));
+    var grid = el('div', 'sound-grid'), ins = [];
+    for (var n = 0; n < 3; n++) { var i = el('input'); i.type = 'text'; i.value = (S.artists || [])[n] || ''; i.placeholder = (played[n] && played[n].a) || 'Artist'; i.setAttribute('aria-label', 'Top artist ' + (n + 1)); ins.push(i); grid.appendChild(i); }
+    box.appendChild(grid);
+    box.appendChild(el('p', 'sound-label', 'Your usual BPM'));
+    var row = el('div', 'sound-row'), lo = el('input'), hi = el('input');
+    lo.type = hi.type = 'number'; lo.min = hi.min = 60; lo.max = hi.max = 200; lo.placeholder = 'from (e.g. 130)'; hi.placeholder = 'to (e.g. 140)';
+    lo.value = S.bpmMin || ''; hi.value = S.bpmMax || ''; lo.setAttribute('aria-label', 'BPM from'); hi.setAttribute('aria-label', 'BPM to');
+    row.appendChild(lo); row.appendChild(hi); box.appendChild(row);
+    box.appendChild(el('p', 'sound-label', 'Your own artist name(s), if you release music'));
+    var me = el('input'); me.type = 'text'; me.value = (S.me || []).join(', '); me.placeholder = 'Leave empty if you don’t'; me.style.cssText = 'font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink)';
+    box.appendChild(me);
+    var msg = el('span', 'hint'), r2 = el('div', 'row');
+    var save = el('button', 'primary', 'Save my sound'); save.type = 'button';
+    save.addEventListener('click', function () {
+      var g = SOUND_GENRES.filter(function (x) { return picked[x]; });
+      if (!g.length) { msg.textContent = 'Pick at least one genre.'; return; }
+      var a = parseInt(lo.value, 10) || 0, b = parseInt(hi.value, 10) || 0;
+      if (a && b && a > b) { var t = a; a = b; b = t; }
+      setPrefs({ sound: { genres: g, artists: ins.map(function (x) { return x.value.trim(); }).filter(Boolean), bpmMin: a, bpmMax: b,
+        me: me.value.split(',').map(function (x) { return x.trim(); }).filter(Boolean), at: Date.now() } });
+      soundEditing = false; renderSound(); Home.render();
+    });
+    r2.appendChild(save);
+    if (set) { var c2 = el('button', 'ghost', 'Cancel'); c2.type = 'button'; c2.addEventListener('click', function () { soundEditing = false; renderSound(); }); r2.appendChild(c2); }
+    r2.appendChild(msg); box.appendChild(r2);
+  }
+
   /* =========================================================== pairing a computer */
   function getPairCode(codeEl, statusEl) {
     if (remote.mode !== 'kv' || !remote.key) { statusEl.textContent = 'Turn on sync first, then get a code.'; return; }
@@ -2441,6 +2407,8 @@
           } },
         { done: !!(cfgW && (cfgW.soundcloud || (cfgW.apple || []).length || (cfgW.scPlaylists || []).length)), title: 'Choose what feeds your crate', text: 'Your SoundCloud likes, the playlists you want watched, and artists to dig from.',
           build: function (box) { box.appendChild(btn('secondary', 'Choose', function () { show('weekly'); $('wk-settings').open = true; $('wk-settings').scrollIntoView({ behavior: 'smooth' }); })); } },
+        { done: soundSet(), title: 'Tell Clean Crate your sound', text: 'Genres, your top 3 artists right now and your usual BPM. It leads your weekly dig.',
+          build: function (box) { box.appendChild(btn('secondary', 'Fill it in', function () { soundEditing = true; renderSound(); $('home-sound').scrollIntoView({ behavior: 'smooth' }); })); } },
         { done: !!P.djPicked, title: 'Pick your DJ software', text: 'New downloads go straight to it, and sets are sent there.',
           build: function (box) {
             var sel = el('select'); Object.keys(DJ_NAMES).forEach(function (k) { var o = el('option', null, k === 'none' ? 'None' : DJ_NAMES[k]); o.value = k; sel.appendChild(o); });
@@ -2559,7 +2527,7 @@
     function render() {
       renderBadgeH();
       if ($('view-home').hidden) return;
-      renderStart(); renderHealth(); renderDJCard(); renderNeeds(); renderTiles(); renderPlayed(); renderNew();
+      renderStart(); if (!soundEditing || !$('home-sound').childNodes.length) renderSound(); renderHealth(); renderDJCard(); renderNeeds(); renderTiles(); renderPlayed(); renderNew();
     }
     setInterval(function () { renderBadgeH(); if (!$('view-home').hidden && !document.hidden && !$('view-home').contains(document.activeElement)) render(); }, 5000);
     return { render: render, show: function () { Weekly.refresh(); render(); } };

@@ -851,7 +851,7 @@ func TestDJSourcesKeysStrays(t *testing.T) {
 	}
 	var back map[string]any
 	jsonRoundTrip(rec, &back)
-	summ := playedSummary(rbRecordTracks(back), nil, 0, "rekordbox")
+	summ := playedSummary(rbRecordTracks(back), nil, 0, "rekordbox", map[string]bool{})
 	if strings.Contains(fmt.Sprint(summ), "NOISE") || summ["artists"].([]map[string]any)[0]["a"] != "B" {
 		t.Fatalf("sampler counted as played: %v", summ)
 	}

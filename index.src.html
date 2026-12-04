@@ -401,6 +401,13 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 .drop-xml.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .drop-xml input { display: none; }
 .steps-num { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14.5px; }
+.chips-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips-pick .chip { padding: 7px 12px; font-size: 13.5px; }
+.sound-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sound-grid input, .sound-row input { font: inherit; font-size: 15px; color: var(--ink); background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; width: 100%; box-sizing: border-box; }
+.sound-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.card input[type="text"] { flex: none; }
+.sound-label { font-size: 13px; font-weight: 700; color: var(--muted); margin: 4px 0 -2px; }
 </style>
 </head>
 <body>
@@ -429,6 +436,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       <p class="hint">About two minutes. Clean Crate then runs on its own.</p>
       <ol class="steps" id="home-steps"></ol>
     </div>
+    <div class="card" id="home-sound"></div>
     <div class="card" id="home-health"></div>
     <div class="card" id="home-dj" hidden></div>
     <div class="card" id="home-needs"></div>
