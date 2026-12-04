@@ -34,6 +34,9 @@ type djSource struct {
 
 /* ---------------------------------------------------------------- Rekordbox collection export */
 
+// rbFormat: bump when the record gains fields, so an older copy is read again from the file.
+const rbFormat = 2
+
 var streamLoc = regexp.MustCompile(`(?i)^(file://localhost/)?(spotify|tidal|soundcloud|beatport|beatsource|apple-?music|deezer):`)
 
 // parseRBCollection reads a Rekordbox collection export into the "__rbexport" record shape:
@@ -179,7 +182,12 @@ func rbExportPatch(items []map[string]any, patches map[string]map[string]any) ma
 	if p == "" {
 		return cur
 	}
-	if cur != nil {
+	if cur != nil && str(cur["by"]) == "app" && num(cur["v"]) < rbFormat {
+		if t, err := time.Parse(time.RFC3339, str(cur["at"])); err == nil && t.After(mod.Add(time.Second)) {
+			return cur // he dragged in a newer export than the file here
+		}
+	}
+	if cur != nil && num(cur["v"]) >= rbFormat {
 		if t, err := time.Parse(time.RFC3339, str(cur["at"])); err == nil && !mod.Truncate(time.Second).After(t.Add(time.Second)) {
 			return cur
 		}
@@ -194,6 +202,7 @@ func rbExportPatch(items []map[string]any, patches map[string]map[string]any) ma
 		return cur
 	}
 	rec["at"] = mod.UTC().Format(time.RFC3339)
+	rec["v"] = rbFormat
 	rec["file"] = filepath.Base(p)
 	rec["by"] = "companion"
 	// round-trip so it looks like what comes back from the crate

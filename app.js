@@ -2287,12 +2287,12 @@
     var tracks = {}, streaming = [], idTo = {};
     [].forEach.call(coll.getElementsByTagName('TRACK'), function (t) {
       var g = function (a) { return t.getAttribute(a) || ''; }, loc = g('Location'), m = loc.match(STREAM_RE);
-      if (m) { idTo[g('TrackID')] = '~' + streaming.length; streaming.push({ a: g('Artist'), t: g('Name'), s: m[2].toLowerCase() }); return; }
+      if (m) { idTo[g('TrackID')] = '~' + streaming.length; streaming.push({ a: g('Artist'), t: g('Name'), s: m[2].toLowerCase(), p: parseInt(g('PlayCount'), 10) || 0, d: g('DateAdded') }); return; }
       var p = loc.replace(/^file:\/\/localhost/, ''); try { p = decodeURIComponent(p); } catch (e) {}
       if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
       var name = p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1).toLowerCase(); if (!name) return;
       idTo[g('TrackID')] = name;
-      tracks[name] = [g('Tonality'), parseFloat(g('AverageBpm')) || 0, parseInt(g('PlayCount'), 10) || 0, g('Artist'), g('Name'), p, g('Genre')];
+      tracks[name] = [g('Tonality'), parseFloat(g('AverageBpm')) || 0, parseInt(g('PlayCount'), 10) || 0, g('Artist'), g('Name'), p, g('Genre'), g('DateAdded')];
     });
     var playlists = [];
     var pls = doc.getElementsByTagName('PLAYLISTS')[0];
@@ -2311,7 +2311,7 @@
       var r = parseRBXml(text);
       var rec = rbRec() || { id: '__rbexport', kind: 'rbexport', deleted: true, q: '(Rekordbox collection)', added: Date.now() };
       rec.tracks = r.tracks; rec.playlists = r.playlists; rec.streaming = r.streaming;
-      rec.at = new Date(file.lastModified || Date.now()).toISOString().replace(/\.\d+Z$/, 'Z'); rec.file = file.name; rec.by = 'app';
+      rec.at = new Date(file.lastModified || Date.now()).toISOString().replace(/\.\d+Z$/, 'Z'); rec.file = file.name; rec.by = 'app'; rec.v = 2;
       commit(rec);
       setPrefs({ rbNagAt: Date.now() });
       var keys = 0; Object.keys(r.tracks).forEach(function (k) { if (r.tracks[k][0]) keys++; });
