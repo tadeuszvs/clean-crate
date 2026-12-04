@@ -384,14 +384,19 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       <span class="hint" id="wk-build-status" aria-live="polite"></span>
     </div>
     <details class="sync wk-settings" id="wk-settings">
-      <summary>Dig settings</summary>
-      <p class="hint">New likes on SoundCloud and new songs in these Apple Music playlists go into your crate on their own, every hour. The dig is built Saturday night and ready Sunday morning.</p>
+      <summary>What feeds your crate &amp; dig settings</summary>
+      <p class="hint">Only what you pick here goes into your crate (and gets downloaded). New songs are picked up on their own, every hour. The dig is built Saturday night and ready Sunday morning.</p>
       <label>Your SoundCloud profile link
         <input type="text" id="wk-sc" placeholder="https://soundcloud.com/your-name" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <label class="lib-opt"><input type="checkbox" id="wk-sclikes"> Add my SoundCloud likes to my crate</label>
+      <label>SoundCloud playlists to watch (one link per line)
+        <textarea id="wk-scpl" placeholder="https://soundcloud.com/you/sets/…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
       </label>
       <label>Apple Music playlists to watch (one share link per line)
         <textarea id="wk-apple" placeholder="https://music.apple.com/us/playlist/…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
       </label>
+      <p class="hint">Your whole Apple Music library as a source is coming with the library check (it needs Clean Crate to read your library first).</p>
       <label>Artists to dig from (comma between names)
         <input type="text" id="wk-seeds" placeholder="Oppidan, MPH, efan" autocapitalize="off" autocorrect="off" spellcheck="false">
       </label>
@@ -466,6 +471,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       <details class="sync sync-top" id="lib-card">
         <summary>Music libraries</summary>
         <p class="hint" style="margin: 8px 0">Which of your linked platforms keep new music</p>
+        <p class="hint" style="margin: 0 0 8px">Which playlists and likes feed your crate is set under Weekly → What feeds your crate.</p>
         <label class="lib-opt"><input type="checkbox" id="lib-keep-apple"> Apple Music library</label>
         <label class="lib-opt"><input type="checkbox" id="lib-keep-sc"> SoundCloud likes</label>
         <label class="lib-opt"><input type="checkbox" id="lib-one"> Only one copy of each song</label>

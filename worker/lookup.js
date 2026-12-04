@@ -563,6 +563,8 @@ async function autoRoute(request, url, env, cors) {
         if (u !== (next.soundcloud || '')) { next.soundcloud = u; next.scUserId = null; }
       }
       if (Array.isArray(body.apple)) next.apple = body.apple.map(String).map(s => s.trim()).filter(s => /^https:\/\/music\.apple\.com\//.test(s)).slice(0, 10);
+      if (typeof body.scLikes === 'boolean') next.scLikes = body.scLikes;
+      if (Array.isArray(body.scPlaylists)) next.scPlaylists = body.scPlaylists.map(String).map(s => s.trim()).filter(s => /^https:\/\/(m\.|on\.)?soundcloud\.com\/[^\/\s]+\/sets\//.test(s)).slice(0, 10);
       if (Array.isArray(body.seeds)) next.seeds = body.seeds.map(String).map(s => s.trim()).filter(Boolean).slice(0, 12);
       if (body.digSize) next.digSize = Math.max(10, Math.min(40, +body.digSize || 25));
       await kvPut(env, 'auto:config', next);
@@ -694,7 +696,7 @@ function crateItem(id, artist, title, from, extra) {
 
 /* ---------- likes sync ---------- */
 async function syncLikes(env, cfg, ctx, status) {
-  if (!cfg.soundcloud) return;
+  if (!cfg.soundcloud || cfg.scLikes === false) return;
   if (!cfg.scUserId) {
     const u = await sc(env, ctx, '/resolve', { url: cfg.soundcloud.replace(/[?#].*$/, '').replace(/\/(likes|tracks|reposts)\/?$/, '') });
     if (!u || u.kind !== 'user') throw new Error('That SoundCloud link is not a profile');
@@ -720,6 +722,39 @@ async function syncLikes(env, cfg, ctx, status) {
   const added = await addToCrate(env, cfg.crateId, toAdd);
   await Promise.all([kvPut(env, 'auto:seen', seen), kvPut(env, 'auto:taste', taste)]);
   status.likesAt = new Date().toISOString(); status.likesAdded = (status.likesAdded || 0) + added; status.likesLast = added;
+}
+
+/* ---------- SoundCloud playlists he picked ---------- */
+async function syncScPlaylists(env, cfg, ctx, status) {
+  const lists = cfg.scPlaylists || [];
+  if (!lists.length) return;
+  if (status.scPlAt && Date.now() - Date.parse(status.scPlAt) < 3 * 3600e3) return;
+  const seen = await kvJson(env, 'auto:seen', { ids: {} });
+  const items = [];
+  for (const u of lists) {
+    const pl = await sc(env, ctx, '/resolve', { url: u.replace(/[?#].*$/, '') });
+    if (!pl || pl.kind !== 'playlist') continue;
+    const firstTime = !seen.ids['scpl:' + pl.id];
+    seen.ids['scpl:' + pl.id] = 1;
+    let tracks = (pl.tracks || []).filter(t => t && t.id);
+    const stubs = tracks.filter(t => !t.title).map(t => t.id);
+    for (let k = 0; k < stubs.length && ctx.used < ctx.budget - 5; k += 50) {
+      const full = await sc(env, ctx, '/tracks', { ids: stubs.slice(k, k + 50).join(',') });
+      const byId = new Map((full || []).map(t => [t.id, t]));
+      tracks = tracks.map(t => byId.get(t.id) || t);
+    }
+    const fresh = [];
+    for (const raw of tracks) {
+      const t = scTrack(raw);
+      if (!t || seen.ids[t.id]) continue;
+      seen.ids[t.id] = 1;
+      fresh.push(crateItem('sc' + t.scid, t.artist, t.title, 'soundcloud playlist', { soundcloud: t.url, cover: t.art, genre: t.genre || null, tags: (t.tags || []).slice(0, 6), playlist: pl.title || null }));
+    }
+    items.push(...(firstTime && fresh.length > 40 ? fresh.slice(0, 40) : fresh));
+  }
+  const added = await addToCrate(env, cfg.crateId, items);
+  await kvPut(env, 'auto:seen', seen);
+  status.scPlAt = new Date().toISOString(); status.scPlAdded = (status.scPlAdded || 0) + added; status.scPlLast = added;
 }
 
 /* ---------- Apple Music shared playlists ---------- */
@@ -982,6 +1017,7 @@ async function runAuto(env, opts) {
   const out = {};
   try { await syncLikes(env, cfg, ctx, status); out.likes = status.likesLast || 0; } catch (e) { status.lastError = 'Likes: ' + String(e.message || e).slice(0, 200); }
   try { await syncApple(env, cfg, ctx, status); } catch (e) { status.lastError = 'Apple: ' + String(e.message || e).slice(0, 200); }
+  try { await syncScPlaylists(env, cfg, ctx, status); } catch (e) { status.lastError = 'SoundCloud playlists: ' + String(e.message || e).slice(0, 200); }
   try { out.dig = await runDig(env, cfg, ctx, status, !!opts.force); } catch (e) { status.lastError = 'Dig: ' + String(e.message || e).slice(0, 200); }
   status.lastRun = new Date().toISOString(); out.requests = ctx.used;
   await kvPut(env, 'auto:status', status);
@@ -994,7 +1030,7 @@ async function backfill(env, cfg) {
   const seen = await kvJson(env, 'auto:seen', { ids: {} });
   const items = [];
   let likesSeen = 0, pages = 0, more = false;
-  if (cfg.soundcloud) {
+  if (cfg.soundcloud && cfg.scLikes !== false) {
     if (!cfg.scUserId) {
       const u = await sc(env, ctx, '/resolve', { url: cfg.soundcloud.replace(/[?#].*$/, '') });
       if (u && u.kind === 'user') { cfg.scUserId = u.id; cfg.scUser = u.username; await kvPut(env, 'auto:config', cfg); }

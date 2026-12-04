@@ -1879,10 +1879,13 @@
       var c = W.cfg || {};
       if (document.activeElement !== $('wk-sc')) $('wk-sc').value = c.soundcloud || '';
       if (document.activeElement !== $('wk-apple')) $('wk-apple').value = (c.apple || []).join('\n');
+      if (document.activeElement !== $('wk-scpl')) $('wk-scpl').value = (c.scPlaylists || []).join('\n');
+      $('wk-sclikes').checked = c.scLikes !== false;
       if (document.activeElement !== $('wk-seeds')) $('wk-seeds').value = (c.seeds && c.seeds.length ? c.seeds : ['Oppidan', 'MPH', 'efan']).join(', ');
       var s = W.status || {}, bits = [];
-      if (c.soundcloud) bits.push('SoundCloud likes checked ' + ago(s.likesAt) + (s.likesAdded ? ', ' + s.likesAdded + ' added so far' : ''));
+      if (c.soundcloud && c.scLikes !== false) bits.push('SoundCloud likes checked ' + ago(s.likesAt) + (s.likesAdded ? ', ' + s.likesAdded + ' added so far' : ''));
       if (c.apple && c.apple.length) bits.push('Apple Music playlists checked ' + ago(s.appleAt) + (s.appleAdded ? ', ' + s.appleAdded + ' added so far' : ''));
+      if (c.scPlaylists && c.scPlaylists.length) bits.push('SoundCloud playlists checked ' + ago(s.scPlAt) + (s.scPlAdded ? ', ' + s.scPlAdded + ' added so far' : ''));
       if (s.lastError) bits.push('Last problem: ' + s.lastError);
       $('wk-health').textContent = bits.join('. ') + (bits.length ? '.' : '');
       if (!W.cfg) $('wk-settings').open = true;
@@ -2080,6 +2083,8 @@
       var body = {
         soundcloud: $('wk-sc').value.trim(),
         apple: $('wk-apple').value.split(/\s+/).filter(function (s) { return /^https:\/\/music\.apple\.com\//.test(s); }),
+        scLikes: $('wk-sclikes').checked,
+        scPlaylists: $('wk-scpl').value.split(/\s+/).filter(function (s) { return /^https:\/\/(m\.|on\.)?soundcloud\.com\/[^\/\s]+\/sets\//.test(s); }),
         seeds: $('wk-seeds').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
       };
       if (body.soundcloud && !/^https:\/\/(m\.|on\.)?soundcloud\.com\/[^\/\s]+/.test(body.soundcloud)) { $('wk-save-status').textContent = 'That doesn’t look like a SoundCloud profile link.'; return; }
