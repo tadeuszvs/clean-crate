@@ -21,6 +21,7 @@ const plan = {
   playlist_remove_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [Object.assign({}, t, { remove: true })] },
   library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 200e3 },
   library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 200e3 },
+  library_playlist: { wait: 4000, func: ccReadApplePlaylist, args: () => [], window: true, timeout: 200e3 },
   free_download: { timeout: 240e3 },
 };
 function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : t.type === 'playlist_remove' ? 'playlist_remove_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }

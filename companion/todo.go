@@ -82,16 +82,6 @@ func buildTodo(items []map[string]any) []todo {
 		}
 	}
 	// and everything in his actual Apple Music library (the daily read), so "Apple first" covers his whole library
-	// (only for choosing playlists: unliking because of it waits for his tap on the library check)
-	appleLib := map[string]bool{}
-	for k := range appleSongs {
-		appleLib[k] = true
-	}
-	if snap, ok := loadSnap("apple"); ok {
-		for _, x := range snap.Songs {
-			appleLib[songKey(map[string]any{"q": x.A + " - " + x.T})] = true
-		}
-	}
 	appleFirst := true
 	if o, ok := P["order"].([]any); ok && len(o) > 0 && str(o[0]) != "apple" {
 		appleFirst = false
@@ -99,6 +89,7 @@ func buildTodo(items []map[string]any) []todo {
 	if k, ok := P["keep"].(map[string]any); ok && k["apple"] == false {
 		appleFirst = false
 	}
+	inPreferred := preferredIndex(items, appleSongs, appleFirst)
 	for _, i := range items {
 		id, q := str(i["id"]), str(i["q"])
 		del := i["deleted"] == true
@@ -130,14 +121,17 @@ func buildTodo(items []map[string]any) []todo {
 		if str(i["streaming"]) != "" {
 			continue
 		}
+		// THE GATEKEEPER (Dec 4): a song already in his preferred library is never added, liked or
+		// playlisted anywhere else. It can still be found for a high-quality download (below).
+		inPref := inPreferred(songKey(i))
 		appleDone := set(saved["apple"]) || str(i["from"]) == "apple music playlist"
 		// library saves (the app already applied his settings when it set save.apple / save.sc / unlike)
-		if set(save["apple"]) && !set(saved["apple"]) {
+		if set(save["apple"]) && !set(saved["apple"]) && !inPref {
 			out = append(out, todo{Type: "apple_add", ID: id, Track: q, URL: str(save["apple"])})
 		}
 		// "push to Apple Music": the companion finds the exact song on Apple Music itself (no Claude run
 		// needed); not there -> the artist's own SoundCloud upload gets liked instead
-		if str(i["pushTo"]) == "apple" && !set(i["pushedAt"]) && !set(save["apple"]) && !set(saved["apple"]) {
+		if str(i["pushTo"]) == "apple" && !set(i["pushedAt"]) && !set(save["apple"]) && !set(saved["apple"]) && !inPref {
 			if au, known := appleLookupURL(q); known {
 				if au != "" {
 					out = append(out, todo{Type: "apple_add", ID: id, Track: q, URL: au})
@@ -149,6 +143,9 @@ func buildTodo(items []map[string]any) []todo {
 		// a SoundCloud like only when the exact song isn't on Apple Music (Apple first) and isn't already
 		// in his Apple library under another record
 		scLike := func(u string) {
+			if inPref {
+				return
+			}
 			if appleFirst {
 				if appleSongs[songKey(i)] {
 					return
@@ -200,7 +197,7 @@ func buildTodo(items []map[string]any) []todo {
 			on := ""
 			if appleDone {
 				on = "apple"
-			} else if (set(saved["sc"]) || str(i["from"]) == "soundcloud like") && !(appleFirst && appleLib[songKey(i)]) {
+			} else if (set(saved["sc"]) || str(i["from"]) == "soundcloud like") && !inPref {
 				on = "sc" // never a SoundCloud playlist for a song that lives in his Apple Music library
 			}
 			if pl := playlistFor(i); on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] {
@@ -384,6 +381,7 @@ func fullTodo(items []map[string]any) []todo {
 			t = append(t, x)
 		}
 	}
+	t = append(t, djPlaylistTodos(items)...)
 	// once a day: read his Apple Music library and SoundCloud likes (read only) for the library check
 	if snapDue("apple") {
 		t = append(t, todo{Type: "library_apple", ID: "__library_apple", Track: "Apple Music library (read only)", On: "apple", URL: "https://music.apple.com/us/library/songs"})
@@ -395,3 +393,28 @@ func fullTodo(items []map[string]any) []todo {
 }
 
 var smartLinkRe = regexp.MustCompile(`(?i)(^|//|\.)(ffm\.to|smarturl\.it|fanlink\.to|lnk\.to|linktr\.ee|show\.co|found\.ee|song\.link|odesli\.co|distrokid\.com|hypeurl\.co|orcd\.co|ditto\.fm|onerpm\.link)/`)
+
+// preferredIndex: every song already in his preferred library (Apple Music by default): the latest read of
+// that library plus records already saved there. The gatekeeper asks it before any library change.
+func preferredIndex(items []map[string]any, appleSongs map[string]bool, appleFirst bool) func(string) bool {
+	have := map[string]bool{}
+	which := "sc"
+	if appleFirst {
+		which = "apple"
+		for k := range appleSongs {
+			have[k] = true
+		}
+	} else {
+		for _, i := range items {
+			if str(i["kind"]) == "" && (set(sub(i, "saved")["sc"]) || str(i["from"]) == "soundcloud like") {
+				have[songKey(i)] = true
+			}
+		}
+	}
+	if snap, ok := loadSnap(which); ok {
+		for k := range snapKeys(which, snap.Songs) {
+			have[k] = true
+		}
+	}
+	return func(k string) bool { return have[k] }
+}

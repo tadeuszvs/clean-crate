@@ -21,7 +21,7 @@ var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Be
 
 func byExtension(t todo) bool {
 	switch t.Type {
-	case "apple_add", "sc_like", "sc_unlike", "playlist_add", "library_apple", "library_sc", "free_download", "playlist_remove":
+	case "apple_add", "sc_like", "sc_unlike", "playlist_add", "library_apple", "library_sc", "free_download", "playlist_remove", "library_playlist":
 		return true
 	case "cart_add":
 		return t.Store == "Beatport" || t.Store == "Bandcamp"
@@ -103,6 +103,7 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		Reason   string    `json:"reason"` // wrong_match | signed_out | owned | not_found | error text
 		Price    string    `json:"price"`
 		Songs    []libSong `json:"songs"`
+		Lists    []libList `json:"lists"`
 	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 	if json.Unmarshal(body, &res) != nil || res.ID == "" {
@@ -125,9 +126,17 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true
 	}
+	if res.Type == "library_playlist" { // one of his DJ playlists, read (never changed)
+		if res.OK && res.Playlist != "" {
+			saveSnap(plSnapName(res.Playlist), res.Songs)
+		}
+		noteResult(res.Type, res.ID, res.On, res.Playlist, res.Track, res.Reason, "", res.OK)
+		json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		return true
+	}
 	if res.Type == "library_apple" || res.Type == "library_sc" { // a read of his library: kept for the library check
 		if res.OK && len(res.Songs) > 0 {
-			saveSnap(strings.TrimPrefix(res.Type, "library_"), res.Songs)
+			saveSnap(strings.TrimPrefix(res.Type, "library_"), res.Songs, res.Lists...)
 		}
 		noteResult(res.Type, res.ID, res.On, "", res.Track, res.Reason, "", res.OK)
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})

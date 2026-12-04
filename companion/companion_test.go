@@ -8,15 +8,15 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -980,5 +980,53 @@ func TestFreeDownloadResults(t *testing.T) {
 	resultPatch("free_download", false, "not_free", "")(k)
 	if k["freeOk"] != false || k["note"] == "" {
 		t.Fatalf("not free: %v", k)
+	}
+}
+
+func TestDJListsAndGatekeeper(t *testing.T) {
+	root := t.TempDir()
+	cfg.Assets = filepath.Join(root, "A")
+	os.MkdirAll(filepath.Join(cfg.Assets, "_Clean Crate"), 0o755)
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	saveSnap("apple", []libSong{{T: "Faneto", A: "Chief Keef"}, {T: "Lofi Study", A: "Chill Guy"}, {T: "Warlord", A: "MPH"}}, libList{N: "UKG", U: "https://music.apple.com/library/playlist/p.1"})
+	saveSnap("sc", []libSong{{T: "dunne - prima", A: "dunne", U: "https://soundcloud.com/dunne/prima"}})
+	prefs := map[string]any{"id": "__prefs", "kind": "prefs", "prefs": map[string]any{"djLists": map[string]any{"picked": true, "apple": []any{"UKG"}, "scLikes": false}}}
+	items := []map[string]any{prefs,
+		{"id": "old", "q": "Chill Guy - Lofi Study", "from": "library check (Apple Music)", "status": "get"},
+		{"id": "fk", "q": "Faneto - Chief Keef", "from": "soundcloud like", "save": map[string]any{"sc": "https://soundcloud.com/chiefkeef/faneto"}},
+	}
+	// the playlist read is due, then comes back with one song
+	if td := djPlaylistTodos(items); len(td) != 1 || td[0].Type != "library_playlist" {
+		t.Fatalf("playlist read todo: %+v", td)
+	}
+	saveSnap(plSnapName("UKG"), []libSong{{T: "Warlord", A: "MPH"}})
+	p := map[string]map[string]any{}
+	djListPatches(items, func(string) bool { return false }, p)
+	if p["old"]["deleted"] != true {
+		t.Fatalf("lofi from the whole-library check should leave the crate: %v", p)
+	}
+	made := 0
+	for _, x := range p {
+		if x["__create"] == true && x["q"] == "MPH - Warlord" && x["from"] == "apple music playlist" {
+			made++
+		}
+	}
+	if made != 1 {
+		t.Fatalf("DJ playlist song should get a record: %v", p)
+	}
+	// gatekeeper: Faneto is in his Apple library, so no SoundCloud like or playlist
+	for _, x := range buildTodo(items) {
+		if x.ID == "fk" {
+			t.Fatalf("gatekeeper let through %+v", x)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(cfg.Assets, "_Clean Crate", "cross-reference.txt")); len(b) != 0 {
+		t.Log("cross-reference written early")
+	}
+	buildMirror(items)
+	b, _ := os.ReadFile(filepath.Join(cfg.Assets, "_Clean Crate", "cross-reference.txt"))
+	if !strings.Contains(string(b), "APPLE") || !strings.Contains(string(b), "Warlord") {
+		t.Fatalf("cross-reference: %s", b)
 	}
 }

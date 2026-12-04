@@ -293,7 +293,45 @@ async function ccReadAppleLibrary() {
     await sleep(250);
   }
   const complete = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
-  return { ok: complete, reason: complete ? '' : 'library read incomplete', songs: [...seen.values()] };
+  // his playlists, from the sidebar (names + pages), so he can tick his DJ playlists in the app
+  const lists = [], seenL = {};
+  document.querySelectorAll('a[href*="/library/playlist/"]').forEach((a) => {
+    const n = (a.innerText || a.getAttribute('aria-label') || '').trim(), u = a.href.split('?')[0];
+    if (n && !seenL[u]) { seenL[u] = 1; lists.push({ n, u }); }
+  });
+  return { ok: complete, reason: complete ? '' : 'library read incomplete', songs: [...seen.values()], lists };
+}
+
+// Read (never change) one of his playlists: every song on its page, scrolled to the end.
+async function ccReadApplePlaylist() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ROW = '[data-testid="track-list-item"], .songs-list-row, [data-testid="library-track"]';
+  for (let k = 0; k < 40 && !document.querySelector(ROW); k++) await sleep(500);
+  if (!document.querySelector(ROW)) {
+    const signedOut = [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || ''));
+    const empty = /no (songs|items)|add music/i.test(document.body.innerText || '');
+    return { ok: empty, reason: signedOut ? 'signed_out' : empty ? '' : 'playlist did not load', songs: [] };
+  }
+  const txt = (r, sels) => { for (const q of sels) { const e = r.querySelector(q); if (e && (e.innerText || '').trim()) return e.innerText.trim(); } return ''; };
+  const sc = document.querySelector('div.scrollable-container') || document.scrollingElement;
+  const seen = new Map();
+  let still = 0;
+  const t0 = Date.now();
+  sc.scrollTop = 0; await sleep(600);
+  while (Date.now() - t0 < 170e3) {
+    const before = seen.size;
+    document.querySelectorAll(ROW).forEach((r) => {
+      const t = txt(r, ['[data-testid="track-title"]', '.songs-list-row__song-name', '[data-testid="library-track__song"]']);
+      const a = txt(r, ['[data-testid="track-title-by-line"]', '.songs-list-row__by-line', '[data-testid="library-track__artist"]', '.songs-list__col--secondary']);
+      if (t) seen.set(t + '|' + a, { t, a: a.split('\n')[0] });
+    });
+    const end = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
+    still = seen.size === before ? still + 1 : 0;
+    if (end && still > 4) break;
+    sc.scrollTop += 600; sc.dispatchEvent(new Event('scroll'));
+    await sleep(250);
+  }
+  return { ok: seen.size > 0, reason: seen.size ? '' : 'no songs read', songs: [...seen.values()] };
 }
 
 // Read (never change) his SoundCloud likes: the likes page, scrolled until nothing new loads.

@@ -17,6 +17,8 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -35,9 +37,15 @@ type libSnap struct {
 	At    string    `json:"at"`
 	V     int       `json:"v"` // read method version: a newer method re-reads right away
 	Songs []libSong `json:"songs"`
+	Lists []libList `json:"lists,omitempty"` // his playlists (name + page), read from the Apple Music sidebar
 }
 
-const snapV = 3
+type libList struct {
+	N string `json:"n"`
+	U string `json:"u"`
+}
+
+const snapV = 4
 
 // "[FREE DL]", "(FREE DOWNLOAD)", "*FREE DL*" and similar tags on SoundCloud titles
 var freeTag = regexp.MustCompile(`(?i)[\[\(\*]*\s*free\s*(dl|d/l|download)\s*[\]\)\*]*`)
@@ -59,13 +67,16 @@ func snapDue(which string) bool {
 	return err != nil || s.V < snapV || time.Since(t) > 24*time.Hour
 }
 
-func saveSnap(which string, songs []libSong) {
+func saveSnap(which string, songs []libSong, lists ...libList) {
 	var prev libSnap
 	loadJSON(snapPath(which), &prev)
-	if prev.V == snapV {
+	if prev.V == snapV && !strings.HasPrefix(which, "pl-") { // a playlist read never counts as a library removal
 		detectRemovals(which, prev.Songs, songs)
 	}
-	saveJSON(snapPath(which), libSnap{At: time.Now().Format(time.RFC3339), V: snapV, Songs: songs})
+	if len(lists) == 0 {
+		lists = prev.Lists
+	}
+	saveJSON(snapPath(which), libSnap{At: time.Now().Format(time.RFC3339), V: snapV, Songs: songs, Lists: lists})
 }
 
 // snapKeys: song key -> "Artist - Title" for one library read (same parsing as the library check).
@@ -141,6 +152,8 @@ func mirrorID(prefix, key string) string {
 }
 
 // buildMirror compares the latest library reads with the DJ folders. nil when there's nothing to compare yet.
+var lastAssetsHas func(string) bool
+
 func buildMirror(items []map[string]any) map[string]any {
 	apple, okA := loadSnap("apple")
 	scl, okS := loadSnap("sc")
@@ -230,9 +243,11 @@ func buildMirror(items []map[string]any) map[string]any {
 	for k := range scKeys {
 		libTitles[titleOnly(k)] = true
 	}
+	lastAssetsHas = inAssets
+	_, djPicked := djSongs(items) // DJ playlists ticked: those feed the crate on their own, not this list
 	var get, add, unlike []map[string]any
 	for k, s := range appleKeys {
-		if !inAssets(k) && !inCrate[k] {
+		if !djPicked && !inAssets(k) && !inCrate[k] {
 			get = append(get, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "from": "Apple Music", "album": s.Al})
 		}
 	}
@@ -241,7 +256,7 @@ func buildMirror(items []map[string]any) map[string]any {
 			unlike = append(unlike, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "url": s.U})
 			continue
 		}
-		if !inAssets(k) && !inCrate[k] {
+		if !djPicked && !inAssets(k) && !inCrate[k] {
 			get = append(get, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "from": "SoundCloud likes", "url": s.U})
 		}
 	}
@@ -260,6 +275,7 @@ func buildMirror(items []map[string]any) map[string]any {
 			add = append(add, map[string]any{"q": base, "file": rel, "key": parts[0] + "|" + parts[1]})
 		}
 	}
+	writeCrossref(appleKeys, scKeys, assets, inAssets, items)
 	for _, l := range [][]map[string]any{get, add, unlike} {
 		sort.Slice(l, func(a, b int) bool { return str(l[a]["q"]) < str(l[b]["q"]) })
 	}
@@ -280,6 +296,7 @@ func buildMirror(items []map[string]any) map[string]any {
 		"counts": map[string]any{"get": len(get), "add": len(add), "unlike": len(unlike)},
 		"get":    capped(get), "add": capped(add), "unlike": capped(unlike),
 		"removed": removedList(removed),
+		"lists":   appleListNames(apple.Lists),
 	}
 }
 
@@ -291,6 +308,9 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 		return
 	}
 	rep["counts"].(map[string]any)["get"] = float64(rep["counts"].(map[string]any)["get"].(int))
+	if lastAssetsHas != nil {
+		djListPatches(items, lastAssetsHas, patches)
+	}
 	var cur map[string]any
 	for _, i := range items {
 		if str(i["id"]) == "__mirror" {
@@ -426,4 +446,71 @@ func removedList(rem map[string]removal) []any {
 		out = out[:200]
 	}
 	return out
+}
+
+func appleListNames(l []libList) []any {
+	out := []any{}
+	for _, x := range l {
+		out = append(out, x.N)
+	}
+	return out
+}
+
+// writeCrossref: the master cross-reference, one line per song, in _Clean Crate/cross-reference.txt
+// (readable) — which of his libraries and his DJ folders each song is in. Rewritten only when it changes.
+func writeCrossref(apple, sc map[string]libSong, assets map[string]string, inAssets func(string) bool, items []map[string]any) {
+	if cfg.Assets == "" {
+		return
+	}
+	dj, _ := djSongs(items)
+	names := map[string]string{}
+	for k, s := range apple {
+		names[k] = strings.Trim(s.A+" - "+s.T, " -")
+	}
+	for k, s := range sc {
+		if names[k] == "" {
+			names[k] = strings.Trim(s.A+" - "+s.T, " -")
+		}
+	}
+	for k, rel := range assets {
+		if names[k] == "" {
+			names[k] = strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+		}
+	}
+	keys := make([]string, 0, len(names))
+	for k := range names {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(a, b int) bool { return strings.ToLower(names[keys[a]]) < strings.ToLower(names[keys[b]]) })
+	mark := func(b bool, s string) string {
+		if b {
+			return s
+		}
+		return strings.Repeat(" ", len(s))
+	}
+	var b strings.Builder
+	b.WriteString("Clean Crate cross-reference: every song in your Apple Music library, SoundCloud likes and DJ folders.\n")
+	b.WriteString("APPLE = in Apple Music · SC = liked on SoundCloud · FILE = in your DJ folders · DJ = in a DJ playlist you ticked\n\n")
+	n := map[string]int{}
+	for _, k := range keys {
+		_, a := apple[k]
+		_, s := sc[k]
+		f := inAssets(k)
+		_, d := dj[k]
+		for tag, on := range map[string]bool{"apple": a, "sc": s, "file": f, "dj": d} {
+			if on {
+				n[tag]++
+			}
+		}
+		b.WriteString(mark(a, "APPLE") + " " + mark(s, "SC") + " " + mark(f, "FILE") + " " + mark(d, "DJ") + "  " + names[k] + "\n")
+	}
+	head := fmt.Sprintf("%d songs · %d in Apple Music · %d liked on SoundCloud · %d in your DJ folders · %d in DJ playlists\n", len(keys), n["apple"], n["sc"], n["file"], n["dj"])
+	out := head + b.String()
+	p := filepath.Join(cfg.Assets, "_Clean Crate", "cross-reference.txt")
+	if old, err := os.ReadFile(p); err == nil && string(old) == out {
+		return
+	}
+	if !cfg.DryRun {
+		os.WriteFile(p, []byte(out), 0o644)
+	}
 }
