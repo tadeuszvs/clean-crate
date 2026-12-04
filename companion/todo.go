@@ -114,6 +114,11 @@ func buildTodo(items []map[string]any) []todo {
 		if kind != "" || (del && i["cleanedAt"] == nil) {
 			continue
 		}
+		// streaming-only tracks from his DJ software are wanted as FILES, not as library or playlist saves
+		// (Dec 3: Pipe Down, Get Down Tonight… were added to his Apple Music library and scrambled Recently Added)
+		if str(i["streaming"]) != "" {
+			continue
+		}
 		appleDone := set(saved["apple"]) || str(i["from"]) == "apple music playlist"
 		// library saves (the app already applied his settings when it set save.apple / save.sc / unlike)
 		if set(save["apple"]) && !set(saved["apple"]) {

@@ -184,6 +184,7 @@ function selfUpdate(data) {
 
 // Never get stuck: a run that's been going for more than 4 minutes is treated as dead.
 let running = 0;
+function idleState() { return new Promise((r) => { try { chrome.idle.queryState(180, r); } catch (e) { r('idle'); } }); }
 async function run() {
   if (running && Date.now() - running < 15 * 60e3) return;
   running = Date.now();
@@ -196,7 +197,7 @@ async function run() {
     const { todo = [] } = data;
     const { tries = {}, made = {}, waitPl = {} } = await chrome.storage.local.get(['tries', 'made', 'waitPl']);
     const now = Date.now(), blocked = new Set();
-    let n = 0;
+    let n = 0, deferWin = false;
     for (const t of todo) {
       if (n >= PER_RUN) break;
       const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? (t.store || 'store').toLowerCase() : t.type === 'free_download' ? 'free:' + t.id : 'soundcloud';
@@ -208,6 +209,9 @@ async function run() {
         if (made[pk]) t.exists = true;                                   // never create the same playlist twice
         if (waitPl[pk] && now - waitPl[pk] < 10 * 60e3) continue;        // Apple hasn't listed it yet: wait
       }
+      // Apple Music needs a visible window. Only open one while he's away from the computer (no keyboard or
+      // mouse for 3 minutes) so it never jumps in front of what he's working on (Dec 3).
+      if ((planFor(t) || {}).window && (await idleState()) === 'active') { deferWin = true; continue; }
       const res = await doAction(t);
       if (t.type === 'playlist_add') {
         const pk = t.on + '|' + t.playlist;
@@ -233,3 +237,4 @@ async function run() {
   const { last } = await chrome.storage.local.get('last');
   if (last && last.left > 0 && last.done > 0) setTimeout(run, 1000);
 }
+try { chrome.idle.setDetectionInterval(180); chrome.idle.onStateChanged.addListener((s) => { if (s !== 'active') run(); }); } catch (e) {}

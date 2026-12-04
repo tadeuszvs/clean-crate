@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Clean Crate",
-  "version": "0.7.2",
+  "version": "0.7.4",
   "description": "Keeps your music libraries in step with Clean Crate (Apple Music library, SoundCloud likes, store carts) and fetches free downloads, in your own signed-in browser.",
   "permissions": [
     "alarms",
     "tabs",
     "scripting",
     "storage",
-    "downloads"
+    "downloads",
+    "idle"
   ],
   "host_permissions": [
     "http://127.0.0.1:47823/*",
@@ -27,11 +28,13 @@
     "default_popup": "popup.html",
     "default_icon": {
       "32": "icon32.png",
+      "48": "icon48.png",
       "128": "icon128.png"
     }
   },
   "icons": {
     "32": "icon32.png",
+    "48": "icon48.png",
     "128": "icon128.png"
   }
 }

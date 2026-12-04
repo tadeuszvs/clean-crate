@@ -102,7 +102,7 @@
   }
 
   /* =========================================================== tabs */
-  var VIEWS = ['home', 'weekly', 'dig', 'crate', 'sets', 'check'];
+  var VIEWS = ['home', 'weekly', 'dig', 'crate', 'sets', 'check', 'guide'];
   function show(view, push) {
     if (VIEWS.indexOf(view) < 0) view = 'home';
     VIEWS.forEach(function (v) { $('view-' + v).hidden = v !== view; });
@@ -112,6 +112,7 @@
     if (view === 'check') redraw();
     if (view === 'weekly') Weekly.show();
     if (view === 'home') Home.show();
+    if (typeof renderSideMe === 'function') renderSideMe();
     if (view === 'sets') Sets.render();
     window.scrollTo(0, 0);
   }
@@ -249,6 +250,7 @@
     var n = 0;
     state.items.forEach(function (i) {
       if (i.kind || (i.deleted && !i.cleanedAt)) return;   // settings/library records, skipped/removed tracks: leave alone
+      if (i.streaming) return;   // streaming-only tracks from DJ software: wanted as files, never saved to libraries (Dec 3)
       var t = saveTargets(i), cur = i.save || {}, sv = i.saved || {};
       if (cur.apple !== t.apple || cur.sc !== t.sc) { i.save = t; i.updatedAt = Date.now(); n++; }
       // a dig pick waiting for a SoundCloud like goes to Apple Music instead when it's there
@@ -463,7 +465,7 @@
     var ul = $('bell-list'); ul.textContent = '';
     e.forEach(function (x) {
       var li = document.createElement('li');
-      var p = document.createElement('span'); p.textContent = x.text; li.appendChild(p);
+      var p = document.createElement('span'); p.appendChild(recIcon()); p.appendChild(document.createTextNode(x.text)); li.appendChild(p);
       var row = document.createElement('div'); row.className = 'row';
       if (x.url) { var a = document.createElement('a'); a.className = 'btn primary'; a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = x.act || 'Open'; row.appendChild(a); }
       if (x.go) { var g = document.createElement('button'); g.className = 'primary'; g.type = 'button'; g.textContent = 'Go'; g.addEventListener('click', function () { $('bell-panel').hidden = true; $('bell').setAttribute('aria-expanded', 'false'); x.go(); }); row.appendChild(g); }
@@ -1920,7 +1922,7 @@
       $('wk-sub').textContent = 'Week of ' + weekLabel(d.week) + ' · ' + (d.tracks.length - nCar) + ' new picks from ' + (d.pool || d.tracks.length) + ' candidates' + (nCar ? ' + ' + nCar + ' still to judge from earlier digs' : '');
       $('wk-goal').hidden = false;
       $('wk-bar').style.width = Math.min(100, c.keep / 4 * 100) + '%';
-      $('wk-goal-text').textContent = c.keep + ' kept · goal 3–4 · ' + c.todo + ' to go';
+      $('wk-goal-text').textContent = c.keep + ' kept · goal 3–4 · ' + c.todo + (c.todo === 1 ? ' track' : ' tracks') + ' left to judge';
       [['todo', 'To review'], ['keep', 'Kept'], ['skip', 'Skipped'], ['all', 'All']].forEach(function (f) {
         var b = el('button', 'chip'); b.type = 'button'; b.setAttribute('aria-pressed', W.filter === f[0] ? 'true' : 'false');
         b.appendChild(document.createTextNode(f[1] + ' ')); b.appendChild(el('span', 'n', String(c[f[0]])));
@@ -2153,25 +2155,25 @@
   function health() {
     var L = libRec(); if (!L || !L.sum || !L.sum.files) return null;
     var S = L.sum, files = S.files, P = prefs(), dj = P.dj || 'rekordbox', parts = [];
-    parts.push({ key: 'quality', label: 'Sound quality', w: 35, v: 1 - S.low / files,
+    parts.push({ key: 'quality', label: 'Sound quality', sub: 'files that hold up on a big system', w: 35, v: 1 - S.low / files,
       detail: S.low ? S.low + ' of ' + files + ' files are low quality. They stay in To get as upgrades until a better copy turns up.' : 'Every file holds up on a big system.',
       fix: S.low ? { act: 'See the upgrades', go: goUpgrades } : null });
     var m = mirrorRec();
     if (m && m.counts) {
       var pend = mirrorPending(m), tot = (m.assets || files) + pend;
-      parts.push({ key: 'match', label: 'Libraries match your folders', w: 25, v: 1 - pend / Math.max(1, tot),
+      parts.push({ key: 'match', label: 'In sync', sub: 'your libraries match your DJ folders', w: 25, v: 1 - pend / Math.max(1, tot),
         detail: pend ? pend + ' song' + (pend === 1 ? '' : 's') + ' differ between your music libraries and your DJ folder.' : 'Your Apple Music library, SoundCloud likes and DJ folder line up.',
         fix: pend ? { act: 'Review them', go: goMirror } : null });
     }
     if (dj === 'rekordbox' && S.rekordbox) {
       var miss = files - S.inRekordbox;
-      parts.push({ key: 'dj', label: 'In Rekordbox', w: 20, v: S.inRekordbox / files,
+      parts.push({ key: 'dj', label: 'In Rekordbox', sub: 'imported and analyzed', w: 20, v: S.inRekordbox / files,
         detail: miss ? miss + ' track' + (miss === 1 ? '' : 's') + ' in your folders aren’t in Rekordbox yet.' : 'Everything in your folders is in Rekordbox.',
         fix: miss ? { act: 'How to bring them in', steps: rbSteps(L) } : null });
     }
     var vb = S.bpm / files, vk = S.key / files;
     var exp = L.export;
-    parts.push({ key: 'ready', label: 'Ready to mix (BPM and key)', w: 20, v: (vb + vk) / 2,
+    parts.push({ key: 'ready', label: 'Tagged', sub: 'BPM and key known', w: 20, v: (vb + vk) / 2,
       detail: 'BPM known for ' + S.bpm + ', key for ' + S.key + ' of ' + files + '.' + (exp ? ' From your Rekordbox export of ' + mirAgo(Date.parse(exp.at)) + '.' : ''),
       fix: vk < 0.95 ? (dj === 'rekordbox' ? { act: 'Fill in the keys', steps: ['Add your Rekordbox collection on the card below (one export, about a minute). Clean Crate also works out keys itself for files that have none, a few at a time.'] }
         : { act: 'Fill in the keys', steps: ['Nothing to do: Clean Crate reads ' + DJ_NAMES[dj] + '\u2019s library and works out keys itself for files that have none, a few at a time.'] }) : null });
@@ -2434,21 +2436,22 @@
       var box = $('home-health'); box.textContent = '';
       var h = health();
       if (!h) {
-        box.appendChild(el('h3', null, 'Library health'));
+        box.appendChild(el('h3', null, 'Collection health'));
         box.appendChild(el('p', 'hint', computerConnected() || libRec() ? 'Reading your folders…' : 'Your score shows up once your computer is connected and has read your DJ folder (a few minutes).'));
         return;
       }
       var top = el('div', 'score-top'), ring = el('div', 'score-ring');
       ring.style.setProperty('--p', h.score);
       ring.style.setProperty('--sc', h.score >= 75 ? 'var(--good)' : h.score >= 50 ? 'var(--warn)' : 'var(--bad)');
-      ring.appendChild(el('span', null, String(h.score))); ring.setAttribute('aria-label', 'Library health ' + h.score + ' out of 100');
+      ring.appendChild(el('span', null, String(h.score))); ring.setAttribute('aria-label', 'Collection health ' + h.score + ' out of 100');
       top.appendChild(ring);
-      var t = el('div'); t.appendChild(el('h3', null, 'Library health: ' + h.label)); t.appendChild(el('p', 'hint', h.files + ' tracks in your DJ folders. Fix the bars that aren’t full and the score goes up.'));
+      var t = el('div'); t.appendChild(el('h3', null, 'Collection health: ' + h.label)); t.appendChild(el('p', 'hint', h.files + ' tracks in your DJ folders. Fix the bars that aren’t full and the score goes up.'));
       top.appendChild(t); box.appendChild(top);
       var parts = el('div', 'parts');
       h.parts.forEach(function (p) {
         var d = el('div', 'part'), pt = el('div', 'part-top'), pct = Math.round(100 * Math.max(0, Math.min(1, p.v)));
         pt.appendChild(el('span', null, p.label)); pt.appendChild(el('small', null, pct + '%')); d.appendChild(pt);
+        if (p.sub) d.appendChild(el('span', 'hint', p.sub));
         var bar = el('div', 'hbar'), i = el('i', pct >= 90 ? '' : pct >= 60 ? 'warn' : 'bad'); i.style.width = pct + '%'; bar.appendChild(i); d.appendChild(bar);
         d.appendChild(el('span', 'hint', p.detail));
         if (p.fix) {
@@ -2472,7 +2475,7 @@
       if (!e.length) { box.appendChild(el('p', 'hint', 'Clean Crate is running on its own. New songs, downloads and filing happen in the background.')); return; }
       var ul = el('ul', 'mini');
       e.slice(0, 3).forEach(function (x) {
-        var li = el('li'); li.appendChild(el('span', null, x.text));
+        var li = el('li'), sp = el('span'); sp.appendChild(recIcon()); sp.appendChild(document.createTextNode(x.text)); li.appendChild(sp);
         var go = x.go ? btn('ghost', 'Go', x.go) : null;
         if (!go && x.url) { go = link('btn ghost', x.act || 'Open', x.url); }
         if (go) li.appendChild(go);
@@ -2488,7 +2491,7 @@
     function renderTiles() {
       var box = $('home-tiles'); box.textContent = '';
       var get = crateItems('get'), ups = get.filter(isUpgrade).length, wait = crateItems('waiting').length, wc = Weekly.counts();
-      box.appendChild(tile(wc.todo, 'in this week’s dig to review', function () { show('weekly'); }, wc.todo > 0));
+      box.appendChild(tile(wc.todo, (wc.todo === 1 ? 'track' : 'tracks') + ' left to judge', function () { show('weekly'); }, wc.todo > 0));
       box.appendChild(tile(get.length, 'to get' + (ups ? ' (' + ups + ' upgrade' + (ups === 1 ? '' : 's') + ')' : ''), goUpgrades));
       box.appendChild(tile(wait, 'free & waiting', function () { show('crate'); state.tab = 'waiting'; renderCrate(); }));
       box.appendChild(tile(libTracks().length || '—', 'in your DJ folders · check files', function () { show('check'); }));
@@ -2694,6 +2697,75 @@
     setInterval(function () { if (cur && !$('view-sets').hidden && !document.hidden && (cur.exportReq || 0) > (cur.exported || 0)) { var fresh = getItem(cur.id); if (fresh) cur = fresh; renderEdit(); } }, 4000);
     return { render: function () { if (cur) { var fresh = getItem(cur.id); if (fresh && !fresh.removed) { cur = fresh; renderEdit(); return; } } close(); } };
   })();
+
+  /* =========================================================== design bits (Dec 3, 2026) */
+  var SVGN = 'http://www.w3.org/2000/svg';
+  function svgEl(markup, cls, label) {
+    var d = document.createElementNS(SVGN, 'svg'); d.setAttribute('viewBox', '0 0 24 24'); d.setAttribute('class', cls);
+    if (label) { d.setAttribute('role', 'img'); d.setAttribute('aria-label', label); } else d.setAttribute('aria-hidden', 'true');
+    d.innerHTML = markup; return d;
+  }
+  // small record: the bullet for things that need you
+  function recIcon() { return svgEl('<circle cx="12" cy="12" r="10" fill="#141618" stroke="#F2C200" stroke-width="2"/><circle cx="12" cy="12" r="6" fill="none" stroke="#3A3F44" stroke-width="1"/><circle cx="12" cy="12" r="3" fill="#F2C200"/>', 'rec'); }
+  var CHAIN = '<path d="M10 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.3 1.3"/><path d="M14 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.3-1.3"/>';
+  var BROKEN = '<path d="M13 6.1l.7-.7a4 4 0 0 1 5.7 5.7l-1.4 1.4"/><path d="M11 17.9l-.7.7a4 4 0 0 1-5.7-5.7l1.4-1.4"/><path d="M8 4v2M4 8h2M16 20v-2M20 16h-2"/>';
+  function chainIcon(ok) { var e = svgEl(ok ? CHAIN : BROKEN, 'chain', ok ? 'linked' : 'not linked'); e.setAttribute('fill', 'none'); e.setAttribute('stroke', 'currentColor'); e.setAttribute('stroke-width', '2'); e.setAttribute('stroke-linecap', 'round'); return e; }
+  // desktop sidebar: who you are and which accounts are linked (whole chain) or not (broken chain)
+  function renderSideMe() {
+    var box = $('side-me'); if (!box) return; box.textContent = '';
+    var cfg = Weekly.cfg() || {}, P = prefs(), L = libRec(), m = mirrorRec(), dj = P.dj || 'rekordbox';
+    var me = (P.sound && P.sound.me && P.sound.me[0]) || cfg.scUser || 'Your accounts';
+    box.appendChild(el('b', null, me));
+    var srcs = (L && L.sources) || [];
+    [['Apple Music', !!(m && m.apple && m.apple.read)],
+     ['SoundCloud', !!cfg.soundcloud],
+     [DJ_NAMES[dj] || 'DJ software', dj === 'rekordbox' ? !!(L && L.sum && L.sum.rekordbox) : srcs.some(function (x) { return x.name === dj; })],
+     ['Companion · computer', computerConnected()]].forEach(function (a) {
+      if (a[0] === 'your DJ software') return;
+      var row = el('div', 'acct ' + (a[1] ? 'on' : 'off')); row.appendChild(chainIcon(a[1])); row.appendChild(document.createTextNode(a[0]));
+      box.appendChild(row);
+    });
+  }
+  setInterval(renderSideMe, 6000); setTimeout(renderSideMe, 300); setTimeout(renderSideMe, 2500);
+  /* ---------- tours: the phone welcome runs once on its own; the desktop tour starts from Guide & tour ---------- */
+  var TOUR_PHONE = [
+    ['Every platform. One crate.', 'Find a track anywhere, keep it, and Clean Crate carries it the rest of the way: your library, your crate, the cheapest lossless copy, your DJ folder.'],
+    ['Your weekly dig', 'Every Sunday, new tracks picked from your sound. Keep or skip each one while you’re out; keeping adds it to your library and your crate.'],
+    ['Crate → buy', 'Your crate prices every track across the stores. Add to carts in one tap; Clean Crate files what you download.'],
+    ['The desktop does the heavy lifting', 'Set prep, file checks and your DJ software live in the desktop app, where Clean Crate connects to your music folders.']];
+  var TOUR_DESK = [
+    ['home', 'Home', 'What needs you, your crate at a glance, and your collection health on the right.'],
+    ['weekly', 'Weekly dig', 'Every Sunday, new tracks from your sound. Keep or skip; what you keep lands in your library and crate, priced.'],
+    ['dig', 'Find a track', 'Search once, see every store: cheapest lossless copy, free downloads from the artist, Apple Music, vinyl.'],
+    ['crate', 'Crate', 'Everything you want, priced. Upgrades and streaming-only tracks wait here until a good copy is in your folders.'],
+    ['sets', 'Sets', 'Build a set that mixes (key and BPM) and send it to your DJ software.']];
+  var tourState = null;
+  function tourShow() {
+    var T = tourState, list = T.desk ? TOUR_DESK : TOUR_PHONE, st = list[T.i];
+    $('tour').hidden = false; $('tour').classList.toggle('anchored', T.desk);
+    $('tour-step').textContent = (T.desk ? 'Tour' : 'Welcome') + ' · step ' + (T.i + 1) + ' of ' + list.length;
+    $('tour-title').textContent = T.desk ? st[1] : st[0];
+    $('tour-text').textContent = T.desk ? st[2] : st[1];
+    $('tour-back').hidden = T.i === 0;
+    $('tour-next').textContent = T.i === list.length - 1 ? 'Done' : 'Next';
+    var dots = $('tour-dots'); dots.textContent = ''; list.forEach(function (_, n) { dots.appendChild(el('span', n === T.i ? 'on' : '')); });
+    var card = $('tour-card'); card.style.left = card.style.top = '';
+    if (T.desk) {
+      var tab = document.querySelector('.tab[data-view="' + st[0] + '"]');
+      if (tab) { var r = tab.getBoundingClientRect(); card.style.left = (r.right + 18) + 'px'; card.style.top = Math.max(30, r.top - 20) + 'px'; }
+      show(st[0]);
+    }
+    $('tour-next').focus();
+  }
+  function tourStart(desk) { tourState = { desk: desk, i: 0 }; tourShow(); }
+  function tourEnd() { $('tour').hidden = true; tourState = null; lsSet(desk() ? 'cc-tour-desk' : 'cc-tour-phone', '1'); }
+  function desk() { return window.matchMedia('(min-width: 1024px)').matches; }
+  $('tour-next').addEventListener('click', function () { var n = (tourState.desk ? TOUR_DESK : TOUR_PHONE).length; if (tourState.i >= n - 1) tourEnd(); else { tourState.i++; tourShow(); } });
+  $('tour-back').addEventListener('click', function () { if (tourState.i > 0) { tourState.i--; tourShow(); } });
+  $('tour-skip').addEventListener('click', tourEnd);
+  $('guide-tour').addEventListener('click', function () { tourStart(true); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && tourState) tourEnd(); });
+  if (!desk() && !lsGet('cc-tour-phone')) setTimeout(function () { tourStart(false); }, 600);
 
   var startView = location.hash.slice(1);
   show(VIEWS.indexOf(startView) >= 0 ? startView : 'home', false);

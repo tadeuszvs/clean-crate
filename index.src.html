@@ -14,37 +14,34 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Music&amp;text=%F0%9D%84%9E&amp;display=block" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@500;700&amp;family=Montserrat:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;family=JetBrains+Mono:wght@400;500&amp;family=Big+Shoulders+Display:wght@800&amp;display=swap" rel="stylesheet">
 <style>
 /* Layout idea: one screen per job (Dig, Crate, Check) behind a phone-style tab bar; the answer is always the biggest thing on screen. */
 :root {
-  --paper: #F2F0F7;
-  --panel: #FFFFFF;
-  --ink: #1C1730;
-  --muted: #655F7C;
-  --line: #DAD5E6;
-  --accent: #3A38E8;
-  --accent-ink: #FFFFFF;
-  --good: #17794C;
-  --warn: #9A6410;
-  --bad: #C02A45;
-  --bar: rgba(255, 255, 255, .92);
-  --display: "Comfortaa", "Montserrat", system-ui, sans-serif;
-  --body: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Loading Dock (light concrete) */
+  --paper: #D6D8D9; --panel: #E9EAEB; --ink: #121416; --muted: #4A5054; --line: #B3B7BA;
+  --accent: #F2C200; --accent-ink: #121314; --accent-text: #6B5200;
+  --good: #1D6B45; --warn: #8A5A00; --bad: #B3261E;
+  --bar: rgba(214, 216, 217, .94);
+  --display: "Archivo", system-ui, sans-serif;
+  --body: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --brand: "Big Shoulders Display", "Archivo", sans-serif;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #13101E; --panel: #1C182D; --ink: #ECE9F6; --muted: #A49EBB; --line: #332D4B;
-    --accent: #918EFF; --accent-ink: #13101E; --good: #52C990; --warn: #E3AC52; --bad: #F2708A;
-    --bar: rgba(28, 24, 45, .92);
+    /* Night Shift (dark concrete) */
+    --paper: #141618; --panel: #1B1E21; --ink: #E6E8E9; --muted: #9CA3A9; --line: #31363B;
+    --accent: #F5C400; --accent-ink: #121314; --accent-text: #F5C400; --good: #57C78A; --warn: #E8A040; --bad: #F2706A;
+    --bar: rgba(20, 22, 24, .94);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --paper: #13101E; --panel: #1C182D; --ink: #ECE9F6; --muted: #A49EBB; --line: #332D4B;
-  --accent: #918EFF; --accent-ink: #13101E; --good: #52C990; --warn: #E3AC52; --bad: #F2708A;
-  --bar: rgba(28, 24, 45, .92);
+  --paper: #141618; --panel: #1B1E21; --ink: #E6E8E9; --muted: #9CA3A9; --line: #31363B;
+  --accent: #F5C400; --accent-ink: #121314; --accent-text: #F5C400; --good: #57C78A; --warn: #E8A040; --bad: #F2706A;
+  --bar: rgba(20, 22, 24, .94);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -53,7 +50,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 h1, h2, h3, p, ul { margin: 0; }
 ul { padding: 0; list-style: none; }
 [hidden] { display: none !important; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; border-radius: 6px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* weekly dig */
@@ -97,7 +94,7 @@ details.genre > summary .gmeta { font-family: var(--body, inherit); font-weight:
 /* frame */
 .top-right { display: flex; align-items: center; gap: 10px; }
 .bell { position: relative; width: 42px; height: 42px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--panel); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
-.bell.on { border-color: var(--accent); color: var(--accent); }
+.bell.on { border-color: var(--accent); color: var(--accent-text); }
 .bell-n { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
 .bell-panel { position: fixed; z-index: 50; top: calc(70px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); max-height: 70vh; overflow: auto; padding: 16px 18px; border: 1.5px solid var(--line); border-radius: 18px; background: var(--panel); box-shadow: 0 18px 50px rgba(0,0,0,.18); }
 .bell-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -119,7 +116,7 @@ h3 { font-size: 12px; font-weight: 700; letter-spacing: 0.09em; text-transform: 
 .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center; gap: 4px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--bar); border-top: 1px solid var(--line); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .tab { flex: 1 1 0; max-width: 180px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; border-radius: 12px; cursor: pointer; position: relative; }
 .tab svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tab[aria-current="page"] { color: var(--accent); }
+.tab[aria-current="page"] { color: var(--accent-text); }
 .badge { position: absolute; top: 0; left: calc(50% + 8px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; line-height: 19px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* controls */
@@ -135,16 +132,16 @@ button, .btn { font: inherit; font-weight: 600; cursor: pointer; border-radius: 
 .primary { background: var(--accent); color: var(--accent-ink); }
 .primary:hover { filter: brightness(1.08); }
 .primary:disabled { opacity: .5; cursor: not-allowed; }
-.secondary { background: transparent; color: var(--accent); border-color: var(--accent); }
+.secondary { background: transparent; color: var(--accent-text); border-color: var(--accent); }
 .ghost { background: transparent; color: var(--muted); border-color: var(--line); padding: 9px 14px; font-size: 14px; border-radius: 11px; }
 .ghost:hover { color: var(--ink); border-color: var(--muted); }
 .ghost.danger:hover { color: var(--bad); border-color: var(--bad); }
-.linkish { background: none; border: 0; padding: 4px 0; color: var(--accent); font-weight: 600; font-size: 15px; }
+.linkish { background: none; border: 0; padding: 4px 0; color: var(--accent-text); font-weight: 600; font-size: 15px; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { padding: 8px 14px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--panel); color: var(--ink); font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; text-decoration: none; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .chip .n { font-variant-numeric: tabular-nums; opacity: .75; }
-a.chip::after { content: "\2197"; color: var(--accent); }
+a.chip::after { content: "\2197"; color: var(--accent-text); }
 
 /* dig */
 .search { display: flex; flex-direction: column; gap: 10px; }
@@ -212,16 +209,16 @@ a.item:hover { background: var(--paper); }
 .sec-h h3 { margin: 0; font-family: var(--display); font-size: 19px; text-transform: none; letter-spacing: 0; color: var(--ink); }
 .sec-h span { color: var(--muted); font-size: 13px; font-weight: 600; }
 .sec-note { margin: 0 2px; color: var(--muted); font-size: 13px; }
-details.genre > summary .gsel { font: inherit; font-family: var(--body); font-size: 12.5px; font-weight: 700; color: var(--accent); background: none; border: 0; padding: 0 4px; cursor: pointer; }
+details.genre > summary .gsel { font: inherit; font-family: var(--body); font-size: 12.5px; font-weight: 700; color: var(--accent-text); background: none; border: 0; padding: 0 4px; cursor: pointer; }
 .tag-low { background: rgba(227, 172, 82, .16); color: var(--warn); }
 .tag-lossy { background: rgba(242, 112, 138, .14); color: var(--bad); }
-.tag-cart { background: rgba(145, 142, 255, .18); color: var(--accent); }
+.tag-cart { background: rgba(145, 142, 255, .18); color: var(--accent-text); }
 .big-check:disabled { opacity: .3; cursor: not-allowed; }
 .cart-note { width: 100%; text-align: left; padding: 12px 16px; border-radius: 14px; border: 1.5px solid var(--accent); background: rgba(145, 142, 255, .1); color: var(--ink); font-weight: 600; font-size: 14px; cursor: pointer; }
 .buybar { position: sticky; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px 12px 18px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
 .buybar b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
 .buybar small { display: block; font-size: 12px; font-weight: 600; opacity: .8; }
-.buybar button { background: var(--accent-ink); color: var(--accent); border: 0; border-radius: 12px; padding: 11px 14px; font-weight: 700; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.buybar button { background: var(--accent-ink); color: var(--accent-text); border: 0; border-radius: 12px; padding: 11px 14px; font-weight: 700; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .buybar button:disabled { opacity: .5; cursor: not-allowed; }
 .carts { display: flex; flex-direction: column; gap: 14px; }
 .store-card { padding: 16px; border-radius: 18px; background: var(--panel); border: 1.5px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
@@ -317,13 +314,13 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 .sug:first-child { border-top: 0; }
 .sug[aria-selected="true"], .sug:hover { background: var(--paper); }
 .sug img, .cover-ph { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: 0 0 auto; background: var(--line); }
-.sug-all .item-top { color: var(--accent); }
+.sug-all .item-top { color: var(--accent-text); }
 .sug-hint { padding: 10px 14px; font-size: 13px; color: var(--muted); }
 .opt-group { margin-top: 18px; }
 .opt-group h3 { margin-bottom: 8px; }
-.item .go { font-size: 13px; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.item .go { font-size: 13px; color: var(--accent-text); font-weight: 600; white-space: nowrap; }
 .track-title { display: block; justify-content: flex-start; align-self: flex-start; background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 700; font-size: 16.5px; text-align: left; cursor: pointer; border-radius: 0; }
-.track-title:hover { color: var(--accent); }
+.track-title:hover { color: var(--accent-text); }
 .detail { position: fixed; inset: 0; z-index: 50; background: rgba(15, 10, 35, .45); display: flex; align-items: flex-end; justify-content: center; }
 .detail-card { position: relative; width: min(640px, 100%); max-height: 92vh; overflow-y: auto; background: var(--paper); border-radius: 24px 24px 0 0; padding: 24px 20px calc(28px + env(safe-area-inset-bottom)); }
 @media (min-width: 700px) { .detail { align-items: center; } .detail-card { border-radius: 24px; } }
@@ -408,11 +405,73 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 .sound-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .card input[type="text"] { flex: none; }
 .sound-label { font-size: 13px; font-weight: 700; color: var(--muted); margin: 4px 0 -2px; }
+
+/* ===== Night Shift × Loading Dock (Dec 3, 2026) ===== */
+body { font-family: var(--body); }
+h2 { font-family: var(--display); font-stretch: 72%; font-weight: 800; text-transform: uppercase; letter-spacing: 0.01em; font-size: 30px; line-height: 1.02; }
+h3, .kicker, .sec-h { font-family: var(--mono); font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.kicker { font-size: 12px; display: block; margin-bottom: 4px; }
+.card h3, .card .g-h { font-size: 12px; }
+.guide-grid .g-h { font-family: var(--display); font-stretch: 72%; font-weight: 800; font-size: 22px; letter-spacing: 0.01em; color: var(--ink); }
+.guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.tape svg { display: block; }
+.sync-state { white-space: nowrap; font-size: 12.5px; }
+@media (max-width: 420px) { .logo { font-size: 20px; } }
+.logo { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-family: var(--brand); font-weight: 800; font-size: 22px; letter-spacing: 0.08em; }
+.logo-mark { width: 26px; height: 26px; flex: none; }
+button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, .batch, .store-card, .crate-settings, .seg, .seg button, .sync-top, .bell-panel, .bell-list li, .lib-list li, .detail-card, .drop, .set-rows, .fix, .suggest, .carts { border-radius: 8px; }
+.tile, .card, .list, .seg, .crate-settings, .store-card, .batch, .sync-top { border-width: 1px; }
+.primary { font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; font-size: 15px; }
+.wk-keep { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 800; }
+.tile b, .score-ring span, .bk, .set-rows .num, .mini li span:last-child, .facts-line, .part-top small { font-family: var(--mono); font-weight: 500; }
+.score-ring { background: conic-gradient(var(--accent) calc(var(--p, 0) * 1%), var(--line) 0); }
+.hbar { border-radius: 0; height: 6px; } .hbar i { border-radius: 0; background: var(--ink); } .hbar i.warn, .hbar i.bad { background: var(--accent); }
+.rec { width: 14px; height: 14px; flex: none; vertical-align: -2px; margin-right: 8px; }
+.bell { border-radius: 8px; }
+.bell-n { color: var(--accent-ink); }
+.t-long { display: none; }
+.desk-only { display: none !important; }
+.side-logo, .side-me { display: none; }
+.tour { position: fixed; inset: 0; z-index: 60; background: rgba(8, 9, 10, 0.62); display: flex; align-items: flex-end; justify-content: center; padding: 16px; }
+.tour-card { width: min(420px, 100%); background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 20px 22px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+.tour-card h2 { font-size: 34px; }
+.tour-card p { color: var(--muted); font-size: 15.5px; line-height: 1.5; }
+.tour-dots { display: flex; gap: 8px; } .tour-dots span { width: 6px; height: 6px; background: var(--line); } .tour-dots span.on { width: 24px; background: var(--accent); }
+.tour.anchored { background: rgba(8, 9, 10, 0.45); display: block; padding: 0; }
+.tour.anchored .tour-card { position: fixed; width: 340px; }
+.chain { width: 16px; height: 16px; flex: none; }
+@media (min-width: 1024px) {
+  body { padding: 22px 0 0 248px; }
+  .tape { position: fixed; top: 0; left: 0; right: 0; z-index: 12; background: var(--paper); }
+  .tabs { top: 22px; bottom: 0; left: 0; right: auto; width: 248px; flex-direction: column; justify-content: flex-start; gap: 3px; padding: 22px 14px; border-top: 0; border-right: 1px solid var(--line); background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none; overflow-y: auto; }
+  .side-logo { display: flex; align-items: center; gap: 10px; white-space: nowrap; padding: 0 10px 22px; font-family: var(--brand); font-weight: 800; font-size: 22px; letter-spacing: 0.08em; }
+  .tab { flex: none; max-width: none; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 11px 14px; font-size: 15px; font-weight: 500; border-radius: 6px; }
+  .tab svg { width: 20px; height: 20px; }
+  .tab[aria-current="page"] { color: var(--ink); font-weight: 700; background: var(--panel); box-shadow: inset 3px 0 0 var(--accent); }
+  .tab .badge { position: static; margin-left: auto; }
+  .t-long { display: inline; } .t-short { display: none; }
+  .desk-only { display: flex !important; }
+  .phone-only { display: none !important; }
+  .side-me { display: flex; flex-direction: column; gap: 10px; margin-top: auto; padding: 16px 10px 4px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .side-me b { color: var(--ink); font-size: 15px; }
+  .side-me .acct { display: flex; align-items: center; gap: 9px; }
+  .side-me .acct.on { color: var(--ink); }
+  .side-me .acct.off .chain { color: var(--accent-text); }
+  .top { max-width: none; padding: 18px 32px 6px; }
+  .top .logo { visibility: hidden; }
+  .view { max-width: 1180px; padding: 8px 32px 40px; }
+  #view-home:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+  #view-home > * { grid-column: 1; }
+  #view-home > #h-home { grid-column: 1 / -1; }
+  #view-home > #home-health { grid-column: 2; grid-row: 2 / span 8; position: sticky; top: 30px; }
+  .home-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 </style>
 </head>
 <body>
+<div class="tape" aria-hidden="true"><svg width="100%" height="22"><defs><pattern id="hz" width="26" height="26" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="13" height="26" fill="#F2C200"/><rect x="13" width="13" height="26" fill="#111213"/></pattern><clipPath id="tapeclip" clipPathUnits="objectBoundingBox"><polygon points="0.0000,0.042 0.0050,0.020 0.0100,0.085 0.0150,0.009 0.0200,0.070 0.0250,0.048 0.0300,0.008 0.0350,0.066 0.0400,0.005 0.0450,0.056 0.0500,0.009 0.0550,0.012 0.0600,0.055 0.0650,0.107 0.0700,0.016 0.0750,0.029 0.0800,0.082 0.0850,0.123 0.0900,0.075 0.0950,0.052 0.1000,0.127 0.1050,0.006 0.1100,0.112 0.1150,0.038 0.1200,0.019 0.1250,0.015 0.1300,0.040 0.1350,0.106 0.1400,0.023 0.1450,0.076 0.1500,0.083 0.1550,0.048 0.1600,0.071 0.1650,0.008 0.1700,0.008 0.1750,0.027 0.1800,0.088 0.1850,0.056 0.1900,0.041 0.1950,0.076 0.2000,0.059 0.2050,0.039 0.2100,0.103 0.2150,0.091 0.2200,0.032 0.2250,0.075 0.2300,0.068 0.2350,0.114 0.2400,0.095 0.2450,0.037 0.2500,0.127 0.2550,0.015 0.2600,0.350 0.2650,0.600 0.2700,0.740 0.2750,0.550 0.2800,0.300 0.2850,0.087 0.2900,0.099 0.2950,0.074 0.3000,0.114 0.3050,0.041 0.3100,0.090 0.3150,0.077 0.3200,0.075 0.3250,0.059 0.3300,0.109 0.3350,0.123 0.3400,0.062 0.3450,0.086 0.3500,0.008 0.3550,0.091 0.3600,0.084 0.3650,0.129 0.3700,0.107 0.3750,0.037 0.3800,0.050 0.3850,0.087 0.3900,0.003 0.3950,0.060 0.4000,0.022 0.4050,0.015 0.4100,0.008 0.4150,0.100 0.4200,0.017 0.4250,0.032 0.4300,0.051 0.4350,0.113 0.4400,0.010 0.4450,0.058 0.4500,0.071 0.4550,0.115 0.4600,0.107 0.4650,0.112 0.4700,0.036 0.4750,0.054 0.4800,0.047 0.4850,0.115 0.4900,0.125 0.4950,0.020 0.5000,0.023 0.5050,0.030 0.5100,0.030 0.5150,0.063 0.5200,0.077 0.5250,0.034 0.5300,0.001 0.5350,0.054 0.5400,0.048 0.5450,0.074 0.5500,0.124 0.5550,0.090 0.5600,0.067 0.5650,0.080 0.5700,0.088 0.5750,0.007 0.5800,0.117 0.5850,0.101 0.5900,0.114 0.5950,0.104 0.6000,0.051 0.6050,0.052 0.6100,0.013 0.6150,0.082 0.6200,0.008 0.6250,0.009 0.6300,0.027 0.6350,0.021 0.6400,0.044 0.6450,0.007 0.6500,0.000 0.6550,0.020 0.6600,0.013 0.6650,0.047 0.6700,0.003 0.6750,0.114 0.6800,0.080 0.6850,0.019 0.6900,0.033 0.6950,0.045 0.7000,0.047 0.7050,0.016 0.7100,0.110 0.7150,0.129 0.7200,0.061 0.7250,0.063 0.7300,0.011 0.7350,0.013 0.7400,0.045 0.7450,0.034 0.7500,0.108 0.7550,0.021 0.7600,0.003 0.7650,0.124 0.7700,0.069 0.7750,0.019 0.7800,0.071 0.7850,0.004 0.7900,0.069 0.7950,0.127 0.8000,0.112 0.8050,0.091 0.8100,0.034 0.8150,0.048 0.8200,0.022 0.8250,0.100 0.8300,0.069 0.8300,0.974 0.8250,0.993 0.8200,0.979 0.8150,0.986 0.8100,0.969 0.8050,0.932 0.8000,0.983 0.7950,0.965 0.7900,0.880 0.7850,0.928 0.7800,0.956 0.7750,0.941 0.7700,0.888 0.7650,0.991 0.7600,0.889 0.7550,0.989 0.7500,0.896 0.7450,0.918 0.7400,0.878 0.7350,0.991 0.7300,0.945 0.7250,0.911 0.7200,0.993 0.7150,0.988 0.7100,0.909 0.7050,0.926 0.7000,0.881 0.6950,0.981 0.6900,0.966 0.6850,0.894 0.6800,0.882 0.6750,0.945 0.6700,0.983 0.6650,0.965 0.6600,0.899 0.6550,0.995 0.6500,0.965 0.6450,0.986 0.6400,0.874 0.6350,0.898 0.6300,0.700 0.6250,0.450 0.6200,0.320 0.6150,0.400 0.6100,0.650 0.6050,0.998 0.6000,0.943 0.5950,0.928 0.5900,0.997 0.5850,0.906 0.5800,0.959 0.5750,0.975 0.5700,0.956 0.5650,0.933 0.5600,0.944 0.5550,0.979 0.5500,0.892 0.5450,0.871 0.5400,0.937 0.5350,0.948 0.5300,0.876 0.5250,0.971 0.5200,0.874 0.5150,0.885 0.5100,0.981 0.5050,0.914 0.5000,0.907 0.4950,0.980 0.4900,0.883 0.4850,0.898 0.4800,0.913 0.4750,0.990 0.4700,0.969 0.4650,0.991 0.4600,0.943 0.4550,0.984 0.4500,0.982 0.4450,0.891 0.4400,0.877 0.4350,0.927 0.4300,0.966 0.4250,0.878 0.4200,0.886 0.4150,0.909 0.4100,0.878 0.4050,0.938 0.4000,0.931 0.3950,0.941 0.3900,0.910 0.3850,0.933 0.3800,0.934 0.3750,0.920 0.3700,0.942 0.3650,0.881 0.3600,0.901 0.3550,0.927 0.3500,0.934 0.3450,0.900 0.3400,0.964 0.3350,0.968 0.3300,0.927 0.3250,0.986 0.3200,0.898 0.3150,0.928 0.3100,0.933 0.3050,0.958 0.3000,0.928 0.2950,0.906 0.2900,0.938 0.2850,0.978 0.2800,0.896 0.2750,0.999 0.2700,0.976 0.2650,0.943 0.2600,0.998 0.2550,0.932 0.2500,0.931 0.2450,0.935 0.2400,0.881 0.2350,0.945 0.2300,0.882 0.2250,0.924 0.2200,0.940 0.2150,0.954 0.2100,0.882 0.2050,0.983 0.2000,0.946 0.1950,0.966 0.1900,0.924 0.1850,0.969 0.1800,0.962 0.1750,0.967 0.1700,0.973 0.1650,0.893 0.1600,0.887 0.1550,0.944 0.1500,0.879 0.1450,0.932 0.1400,0.916 0.1350,0.874 0.1300,0.998 0.1250,0.983 0.1200,0.929 0.1150,0.954 0.1100,0.915 0.1050,0.873 0.1000,0.893 0.0950,0.981 0.0900,0.895 0.0850,0.882 0.0800,0.980 0.0750,0.983 0.0700,0.978 0.0650,0.906 0.0600,0.877 0.0550,0.948 0.0500,0.949 0.0450,0.874 0.0400,0.896 0.0350,0.957 0.0300,0.897 0.0250,0.977 0.0200,0.938 0.0150,0.902 0.0100,0.898 0.0050,0.882 0.0000,0.914"/><polygon points="0.8350,0.101 0.8400,0.043 0.8450,0.029 0.8500,0.105 0.8550,0.128 0.8600,0.111 0.8650,0.105 0.8700,0.106 0.8750,0.096 0.8800,0.029 0.8850,0.067 0.8900,0.350 0.8950,0.600 0.9000,0.500 0.9050,0.550 0.9100,0.300 0.9150,0.090 0.9200,0.124 0.9250,0.058 0.9300,0.122 0.9350,0.128 0.9400,0.124 0.9450,0.047 0.9500,0.029 0.9550,0.029 0.9600,0.026 0.9650,0.027 0.9700,0.081 0.9750,0.117 0.9800,0.109 0.9850,0.062 0.9900,0.085 0.9950,0.104 1.0000,0.011 1.0000,0.904 0.9950,0.991 0.9900,0.983 0.9850,0.993 0.9800,0.955 0.9750,0.947 0.9700,0.917 0.9650,0.908 0.9600,0.892 0.9550,0.955 0.9500,0.872 0.9450,0.911 0.9400,0.934 0.9350,0.949 0.9300,0.892 0.9250,0.936 0.9200,0.944 0.9150,0.894 0.9100,0.986 0.9050,0.878 0.9000,0.938 0.8950,0.975 0.8900,0.928 0.8850,0.905 0.8800,0.998 0.8750,0.967 0.8700,0.998 0.8650,0.955 0.8600,0.977 0.8550,0.935 0.8500,0.962 0.8450,0.901 0.8400,0.960 0.8350,0.959"/></clipPath><linearGradient id="fold" x1="0" x2="1"><stop offset="0" stop-opacity="0"/><stop offset=".5" stop-opacity=".45"/><stop offset="1" stop-opacity="0"/></linearGradient></defs><g transform="translate(0,3)"><rect width="100%" height="16" fill="url(#hz)" clip-path="url(#tapeclip)"/><rect x="46%" width="1.6%" height="16" fill="url(#fold)" clip-path="url(#tapeclip)"/><rect x="12%" width="0.9%" height="16" fill="url(#fold)" clip-path="url(#tapeclip)"/></g></svg></div>
 <header class="top">
-  <span class="logo">clean crate</span>
+  <span class="logo"><svg class="logo-mark" viewBox="1.4 2.4 21.2 21.2" aria-hidden="true"><circle cx="12" cy="10.3" r="7.6" fill="#F2C200"/><circle cx="12" cy="10.3" r="5.5" fill="none" stroke="#141618" stroke-width=".6"/><circle cx="12" cy="10.3" r="3.7" fill="none" stroke="#141618" stroke-width=".6"/><circle cx="12" cy="10.3" r="1.9" fill="#141618"/><circle cx="12" cy="10.3" r=".55" fill="#F2C200"/><rect x="2.6" y="13.2" width="18.8" height="9" rx="1" fill="#141618" stroke="#F2C200" stroke-width="2.2"/><path d="M2.6 17.7h18.8" stroke="#F2C200" stroke-width="2.2"/></svg><span>CLEAN CRATE</span></span>
   <span class="top-right">
     <span class="sync-state" id="sync-dot">This device</span>
     <button class="bell" type="button" id="bell" aria-label="Needs you" aria-expanded="false" aria-controls="bell-panel">
@@ -445,9 +504,27 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     <div class="card" id="home-new" hidden></div>
   </section>
 
+  <!-- GUIDE -->
+  <section class="view" id="view-guide" aria-labelledby="h-guide" hidden>
+    <div class="row" style="justify-content: space-between; align-items: flex-end">
+      <div><span class="kicker">Guide</span><h2 id="h-guide" style="font-size: 40px">What Clean Crate does</h2></div>
+      <button class="primary" type="button" id="guide-tour">Take the tour · 2 min</button>
+    </div>
+    <p class="hint" style="font-size: 16px; max-width: 680px">One place that links your streaming libraries, the stores and your DJ software, so a track goes from “I like this” to filed, checked and ready to play without you copying it around.</p>
+    <div class="guide-grid">
+      <section class="card"><h3 class="g-h">Weekly dig</h3><p class="hint">Every Sunday, 25 new tracks picked from your sound. Keep or skip; what you keep lands in your library and your crate.</p></section>
+      <section class="card"><h3 class="g-h">Find a track</h3><p class="hint">Search once, see every store: the cheapest lossless copy, free downloads from the artist, Apple Music, vinyl.</p></section>
+      <section class="card"><h3 class="g-h">Crate</h3><p class="hint">Library → crate → cart in one tap. Upgrades for low-quality files and streaming-only tracks wait here.</p></section>
+      <section class="card"><h3 class="g-h">Sets</h3><p class="hint">Harmonic sets from your folders (key and BPM), sent to Rekordbox, Serato, Traktor or VirtualDJ.</p></section>
+      <section class="card"><h3 class="g-h">Library sync</h3><p class="hint">Apple Music, SoundCloud and your DJ folders kept in step. Nothing changes until you approve it (Crate → ⚙).</p></section>
+      <section class="card"><h3 class="g-h">Check files</h3><p class="hint">Spot compressed copies before a gig. Everything is checked on your computer; nothing is uploaded.</p></section>
+    </div>
+  </section>
+
   <!-- SETS -->
   <section class="view" id="view-sets" aria-labelledby="h-sets" hidden>
     <h2 id="h-sets" style="margin: 4px 2px 0">Sets</h2>
+    <p class="card hint phone-only">Set prep works best in the desktop app, where Clean Crate connects to your DJ software and music folders.</p>
     <div id="sets-home">
       <p class="hint">Build a set from the tracks in your DJ folder, in an order that mixes (BPM and key), then send it to your DJ software as a playlist.</p>
       <div class="row" style="margin: 12px 0"><button class="primary" type="button" id="set-new">New set</button></div>
@@ -722,22 +799,39 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 </main>
 
 <nav class="tabs" aria-label="Sections">
+  <div class="side-logo"><svg class="logo-mark" viewBox="1.4 2.4 21.2 21.2" aria-hidden="true"><circle cx="12" cy="10.3" r="7.6" fill="#F2C200"/><circle cx="12" cy="10.3" r="5.5" fill="none" stroke="#141618" stroke-width=".6"/><circle cx="12" cy="10.3" r="3.7" fill="none" stroke="#141618" stroke-width=".6"/><circle cx="12" cy="10.3" r="1.9" fill="#141618"/><circle cx="12" cy="10.3" r=".55" fill="#F2C200"/><rect x="2.6" y="13.2" width="18.8" height="9" rx="1" fill="#141618" stroke="#F2C200" stroke-width="2.2"/><path d="M2.6 17.7h18.8" stroke="#F2C200" stroke-width="2.2"/></svg><span>CLEAN CRATE</span></div>
   <button class="tab" type="button" data-view="home">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg>Home<span class="badge" id="home-badge" hidden></span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></svg><span>Home</span><span class="badge" id="home-badge" hidden></span>
   </button>
   <button class="tab" type="button" data-view="weekly">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M9 15.2l2 2 4-4.2"/></svg>Weekly<span class="badge" id="wk-badge" hidden></span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.2"/></svg><span><span class="t-long">Weekly dig</span><span class="t-short">Dig</span></span><span class="badge" id="wk-badge" hidden></span>
   </button>
   <button class="tab" type="button" data-view="dig">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Dig
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span><span class="t-long">Find a track</span><span class="t-short">Find</span></span>
   </button>
   <button class="tab" type="button" data-view="crate">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5.5"/><circle cx="12" cy="9" r="1.2"/><path d="M4 13.5h16v6.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M8.5 17.5h7"/></svg>Crate<span class="badge" id="crate-badge" hidden></span>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v10H4z"/><path d="M4 9l2-4h12l2 4"/><path d="M9 13h6"/></svg><span>Crate</span><span class="badge" id="crate-badge" hidden></span>
   </button>
-  <button class="tab" type="button" data-view="sets">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V7l-2.5 1"/></svg>Sets
+  <button class="tab desk-only" type="button" data-view="sets">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="16.5" r="2.5"/><path d="M20 16.5V7l-2.5 1"/></svg><span>Sets</span>
   </button>
+  <button class="tab desk-only" type="button" data-view="check">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V14M7 18V9M11 18V6M15 18V10M19 18v-2"/></svg><span>Check files</span>
+  </button>
+  <button class="tab desk-only" type="button" data-view="guide">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4v.8"/><path d="M12 17h.01"/></svg><span>Guide &amp; tour</span>
+  </button>
+  <div class="side-me" id="side-me"></div>
 </nav>
+<div class="tour" id="tour" hidden role="dialog" aria-modal="true" aria-labelledby="tour-title">
+  <div class="tour-card" id="tour-card">
+    <div class="row" style="justify-content: space-between"><span class="kicker" id="tour-step"></span><button class="linkish" type="button" id="tour-skip">Skip tour</button></div>
+    <h2 id="tour-title"></h2>
+    <p id="tour-text"></p>
+    <div class="tour-dots" id="tour-dots" aria-hidden="true"></div>
+    <div class="row" style="justify-content: flex-end"><button class="ghost" type="button" id="tour-back">Back</button><button class="primary" type="button" id="tour-next">Next</button></div>
+  </div>
+</div>
 <script>
 /*CORE*/
 </script>
