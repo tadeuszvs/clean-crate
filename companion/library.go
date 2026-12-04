@@ -188,8 +188,8 @@ func buildLibrary(items []map[string]any, rb map[string]any) map[string]any {
 				e.T = base
 			}
 		}
-		if f.Bad && e.G == "" {
-			e.G = "low"
+		if f.Bad {
+			e.G = "low" // anything in the low-quality folder is waiting for an upgrade, whatever the grade
 		}
 		n := normPath(f.Full)
 		fileKey := strings.ToLower(filepath.Base(f.Full))
