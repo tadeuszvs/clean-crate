@@ -60,7 +60,75 @@ func snapDue(which string) bool {
 }
 
 func saveSnap(which string, songs []libSong) {
+	var prev libSnap
+	loadJSON(snapPath(which), &prev)
+	if prev.V == snapV {
+		detectRemovals(which, prev.Songs, songs)
+	}
 	saveJSON(snapPath(which), libSnap{At: time.Now().Format(time.RFC3339), V: snapV, Songs: songs})
+}
+
+// snapKeys: song key -> "Artist - Title" for one library read (same parsing as the library check).
+func snapKeys(which string, songs []libSong) map[string]string {
+	out := map[string]string{}
+	for _, s := range songs {
+		a, t := s.A, s.T
+		if which == "sc" {
+			t = freeTag.ReplaceAllString(t, " ")
+			if i := strings.Index(t, " - "); i > 0 {
+				a, t = t[:i], t[i+3:]
+			}
+		}
+		out[keyOf(a, t)] = strings.Trim(strings.TrimSpace(a)+" - "+strings.TrimSpace(t), " -")
+	}
+	return out
+}
+
+// Songs he removed from a library himself: in the previous complete read, gone from this one, and not
+// something Clean Crate removed. Skipped when a read looks broken (much smaller than the last one).
+type removal struct {
+	Q     string `json:"q"`
+	Where string `json:"where"`
+	At    string `json:"at"`
+}
+
+func removedPath() string { return filepath.Join(dataDir, "library-removed.json") }
+func oursPath() string    { return filepath.Join(dataDir, "our-removals.json") }
+
+// noteOurRemoval: Clean Crate itself took this song out of a library (e.g. a duplicate unlike).
+func noteOurRemoval(where, q string) {
+	m := map[string]string{}
+	loadJSON(oursPath(), &m)
+	m[where+"||"+songKey(map[string]any{"q": q})] = time.Now().Format(time.RFC3339)
+	saveJSON(oursPath(), m)
+}
+
+func detectRemovals(which string, prev, next []libSong) {
+	if len(prev) == 0 || len(next)*10 < len(prev)*9 {
+		return // first read, or this read is suspiciously small: compare nothing
+	}
+	pk, nk := snapKeys(which, prev), snapKeys(which, next)
+	ours := map[string]string{}
+	loadJSON(oursPath(), &ours)
+	rem := map[string]removal{}
+	loadJSON(removedPath(), &rem)
+	where := map[string]string{"apple": "Apple Music", "sc": "SoundCloud likes"}[which]
+	for k, q := range pk {
+		if _, still := nk[k]; still {
+			continue
+		}
+		if _, byUs := ours[which+"||"+k]; byUs {
+			continue
+		}
+		rem[k] = removal{Q: q, Where: where, At: time.Now().Format(time.RFC3339)}
+	}
+	// a song that's back in a library isn't removed any more
+	for k := range rem {
+		if _, back := nk[k]; back {
+			delete(rem, k)
+		}
+	}
+	saveJSON(removedPath(), rem)
 }
 
 func keyOf(artist, title string) string {
@@ -145,6 +213,8 @@ func buildMirror(items []map[string]any) map[string]any {
 			scKeys[keyOf(a, t)] = libSong{T: t, A: a, U: s.U}
 		}
 	}
+	removed := map[string]removal{}
+	loadJSON(removedPath(), &removed)
 	titleOnly := func(k string) string { return "|" + strings.SplitN(k, "|", 2)[1] }
 	inAssets := func(k string) bool {
 		if _, ok := assets[k]; ok {
@@ -181,6 +251,9 @@ func buildMirror(items []map[string]any) map[string]any {
 		if strings.HasPrefix(k, "|") && libTitles[k] { // no artist tag on the file: the title is enough
 			a = true
 		}
+		if _, gone := removed[k]; gone {
+			continue // he took it out of his library himself: don't offer to put it back
+		}
 		if !a && !s && (useApple || useSC) {
 			parts := strings.SplitN(k, "|", 2)
 			base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
@@ -206,6 +279,7 @@ func buildMirror(items []map[string]any) map[string]any {
 		"assets": len(assets),
 		"counts": map[string]any{"get": len(get), "add": len(add), "unlike": len(unlike)},
 		"get":    capped(get), "add": capped(add), "unlike": capped(unlike),
+		"removed": removedList(removed),
 	}
 }
 
@@ -296,6 +370,17 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 		}
 		done["unlike"] = approve["unlike"]
 	}
+	// he removed it from his library and it isn't downloaded: it leaves the crate (downloaded ones stay)
+	removed := map[string]removal{}
+	loadJSON(removedPath(), &removed)
+	for _, i := range items {
+		if b, _ := i["deleted"].(bool); b || str(i["kind"]) != "" || str(i["status"]) == "got" || str(i["libraryFile"]) != "" {
+			continue
+		}
+		if r, gone := removed[songKey(i)]; gone {
+			patches[str(i["id"])] = map[string]any{"deleted": true, "removedAt": now, "removedWhy": "you removed it from " + r.Where}
+		}
+	}
 	rep["done"] = done
 	rep["approve"] = approve
 	sig := func(m map[string]any) string {
@@ -328,3 +413,15 @@ func logLibraryAction(typ, track, on, playlist, url string) {
 }
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+
+func removedList(rem map[string]removal) []any {
+	out := []any{}
+	for _, r := range rem {
+		out = append(out, map[string]any{"q": r.Q, "where": r.Where, "at": r.At})
+	}
+	sort.Slice(out, func(a, b int) bool { return str(out[a].(map[string]any)["at"]) > str(out[b].(map[string]any)["at"]) })
+	if len(out) > 200 {
+		out = out[:200]
+	}
+	return out
+}

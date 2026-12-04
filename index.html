@@ -1736,6 +1736,14 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       }
       wrap.appendChild(row); box.appendChild(wrap);
     });
+    if (m.removed && m.removed.length) {
+      var rw = document.createElement('div'); rw.style.marginTop = '14px';
+      var rh = document.createElement('h3'); rh.className = 'sec-h'; rh.textContent = 'You removed these from your libraries (' + m.removed.length + ')'; rw.appendChild(rh);
+      var rp = document.createElement('p'); rp.className = 'hint'; rp.textContent = 'Not downloaded yet: taken off your crate. Already downloaded: left alone. Clean Crate won’t put them back.'; rw.appendChild(rp);
+      var rl = document.createElement('ul'); rl.className = 'lib-list';
+      m.removed.slice(0, 200).forEach(function (x) { var li = document.createElement('li'); var t = document.createElement('span'); t.textContent = x.q + ' · ' + x.where + ' · ' + mirAgo(Date.parse(x.at)); li.appendChild(t); rl.appendChild(li); });
+      rw.appendChild(rl); box.appendChild(rw);
+    }
     if (!box.childNodes.length) { var ok = document.createElement('p'); ok.className = 'hint'; ok.textContent = 'Your libraries and folders match.'; box.appendChild(ok); }
   }
   if ($('mirror-card')) {

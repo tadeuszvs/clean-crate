@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -612,5 +613,56 @@ func TestSetupPairing(t *testing.T) {
 	loadJSON(filepath.Join(dataDir, "config.json"), &saved)
 	if saved.SyncURL != cfg.SyncURL {
 		t.Fatal("config not saved")
+	}
+}
+
+func TestLibraryRemovals(t *testing.T) {
+	root := t.TempDir()
+	assets := filepath.Join(root, "A")
+	os.MkdirAll(filepath.Join(assets, "UKG"), 0o755)
+	os.MkdirAll(filepath.Join(assets, "_Clean Crate"), 0o755)
+	os.WriteFile(filepath.Join(assets, "UKG", "Kept - Downloaded.mp3"), []byte("x"), 0o644)
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	cfg = Config{Assets: assets, Bad: filepath.Join(root, "B")}
+	appleCache = map[string]string{}
+	base := []libSong{{T: "Downloaded", A: "Kept"}, {T: "Not Yet", A: "Wanted"}, {T: "Dupe", A: "Ours"}}
+	for k := 0; k < 20; k++ {
+		base = append(base, libSong{T: fmt.Sprintf("Filler %d", k), A: "Band"})
+	}
+	saveSnap("apple", base)
+	saveSnap("sc", []libSong{{T: "Ours - Dupe", A: "Ours", U: "https://soundcloud.com/o/d"}})
+	noteOurRemoval("sc", "Ours - Dupe") // Clean Crate unliked it
+	// he removes "Downloaded" and "Not Yet" from Apple Music; Clean Crate's unlike empties SoundCloud
+	saveSnap("apple", append([]libSong{{T: "Dupe", A: "Ours"}}, base[3:]...))
+	saveSnap("sc", []libSong{})
+	items := []map[string]any{
+		{"id": "a", "q": "Kept - Downloaded", "status": "got", "libraryFile": "UKG/Kept - Downloaded.mp3"},
+		{"id": "b", "q": "Wanted - Not Yet", "status": "get"},
+		{"id": "c", "q": "Band - Filler 3", "status": "get"},
+	}
+	p := map[string]map[string]any{}
+	mirrorPatches(items, p)
+	if p["b"] == nil || p["b"]["deleted"] != true {
+		t.Fatalf("removed, not downloaded: should leave the crate: %v", p["b"])
+	}
+	if p["a"] != nil {
+		t.Fatal("downloaded song touched")
+	}
+	if p["c"] != nil {
+		t.Fatal("song still in library touched")
+	}
+	rep := p["__mirror"]
+	for _, x := range rep["add"].([]any) {
+		if strings.Contains(str(x.(map[string]any)["q"]), "Downloaded") {
+			t.Fatal("offered to re-add a song he removed")
+		}
+	}
+	// a broken read (much smaller) changes nothing
+	saveSnap("apple", base[:3])
+	var rem map[string]removal
+	loadJSON(removedPath(), &rem)
+	if len(rem) != 2 {
+		t.Fatalf("removals after a broken read: %v", rem)
 	}
 }

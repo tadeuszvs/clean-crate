@@ -139,6 +139,9 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		case "apple_add", "sc_like", "sc_unlike", "playlist_add":
 			logLibraryAction(res.Type, res.Track, res.On, res.Playlist, todoURL(res.Type, res.ID, res.On))
 		}
+		if res.Type == "sc_unlike" {
+			noteOurRemoval("sc", res.Track) // Clean Crate's own unlike: not a sign he removed it
+		}
 	}
 	if res.Type == "playlist_add" { // recorded in playlists.json, not in the crate
 		if res.OK && res.On != "" && res.Playlist != "" {
