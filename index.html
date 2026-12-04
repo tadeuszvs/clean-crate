@@ -2037,7 +2037,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
     var unpaid = liveItems().filter(function (i) { return i.cart && i.cart.status === 'added'; });
     if (unpaid.length) {
       var stores = {}; unpaid.forEach(function (i) { stores[i.cart.store] = (stores[i.cart.store] || 0) + 1; });
-      out.push({ text: 'Pay for ' + unpaid.length + ' track' + (unpaid.length === 1 ? '' : 's') + ' in your carts (' + Object.keys(stores).map(function (k) { return k + ' ' + stores[k]; }).join(', ') + ').', go: function () { show('crate'); if (typeof openCarts === 'function') openCarts(); } });
+      out.push({ text: 'Pay for ' + unpaid.length + ' track' + (unpaid.length === 1 ? '' : 's') + ' in your carts (' + Object.keys(stores).map(function (k) { return k + ' ' + stores[k]; }).join(', ') + '), then download them (Beatport: Library \u2192 Download; Bandcamp: the download link). Clean Crate files them from your Downloads.', go: function () { show('crate'); if (typeof openCarts === 'function') openCarts(); } });
     }
     var pend = state.items.filter(function (i) { return i.kind === 'libmove' && i.status === 'preview'; }).length;
     if (pend) out.push({ text: 'Library cleanup ready: ' + pend + ' song' + (pend === 1 ? '' : 's') + ' to keep in one place.', go: function () { show('crate'); $('lib-note').click(); } });

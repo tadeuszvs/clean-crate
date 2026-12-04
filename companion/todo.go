@@ -75,7 +75,6 @@ func buildTodo(items []map[string]any) []todo {
 	P := prefsOf(items)
 	inPlaylists, createdPlaylists := loadPlaylists()
 	now := time.Now().UnixMilli()
-	week := int64(7 * 24 * time.Hour / time.Millisecond)
 	appleSongs := map[string]bool{} // songs already in his Apple Music library, by song key (any record)
 	for _, i := range items {
 		if str(i["kind"]) == "" && (set(sub(i, "saved")["apple"]) || str(i["from"]) == "apple music playlist") {
@@ -120,9 +119,15 @@ func buildTodo(items []map[string]any) []todo {
 		if set(save["apple"]) && !set(saved["apple"]) {
 			out = append(out, todo{Type: "apple_add", ID: id, Track: q, URL: str(save["apple"])})
 		}
-		if str(i["pushTo"]) == "apple" && !set(i["pushedAt"]) && !set(save["apple"]) {
-			if !(strings.Contains(str(i["pushResult"]), "recheck") && now-int64(num(i["updatedAt"])) < week) {
-				out = append(out, todo{Type: "apple_search", ID: id, Track: q, Note: "find on Apple Music; else like the artist's own SoundCloud upload"})
+		// "push to Apple Music": the companion finds the exact song on Apple Music itself (no Claude run
+		// needed); not there -> the artist's own SoundCloud upload gets liked instead
+		if str(i["pushTo"]) == "apple" && !set(i["pushedAt"]) && !set(save["apple"]) && !set(saved["apple"]) {
+			if au, known := appleLookupURL(q); known {
+				if au != "" {
+					out = append(out, todo{Type: "apple_add", ID: id, Track: q, URL: au})
+				} else if u := songURL(i, "sc"); u != "" && !set(saved["sc"]) {
+					out = append(out, todo{Type: "sc_like", ID: id, Track: q, URL: u})
+				}
 			}
 		}
 		// a SoundCloud like only when the exact song isn't on Apple Music (Apple first) and isn't already
@@ -163,13 +168,14 @@ func buildTodo(items []map[string]any) []todo {
 			switch str(cart["status"]) {
 			case "queued":
 				out = append(out, todo{Type: "cart_add", ID: id, Track: q, URL: str(cart["url"]), Store: str(cart["store"])})
-			case "added", "paid":
-				out = append(out, todo{Type: "collect", ID: id, Track: q, Store: str(cart["store"])})
 			}
+			// paid purchases: he downloads them from the store (Beatport library / Bandcamp link) and the
+			// companion files them from Downloads, as with any download
 		}
 		// free downloads that need his logins
 		if b := sub(i, "best"); b != nil && !del && str(i["status"]) != "got" && b["free"] == true && i["freeOk"] == true &&
-			i["needsYou"] == nil && str(i["note"]) == "" && str(sub(i, "cloud")["result"]) != "filed" {
+			i["needsYou"] == nil && str(i["note"]) == "" && str(sub(i, "cloud")["result"]) != "filed" &&
+			now-int64(num(i["freeDownloadedAt"])) > 24*3600*1000 { // downloaded: give the companion a day to file it
 			out = append(out, todo{Type: "free_download", ID: id, Track: q, URL: str(b["url"])})
 		}
 		// genre playlists: on the platform where the song lives

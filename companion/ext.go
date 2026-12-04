@@ -17,11 +17,11 @@ import (
 )
 
 // Actions the extension handles today; the rest stay with the hourly engine until it can.
-var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add", "library_apple", "library_sc"}
+var extensionTypes = []string{"apple_add", "sc_like", "sc_unlike", "cart_add (Beatport, Bandcamp)", "playlist_add", "library_apple", "library_sc", "free_download"}
 
 func byExtension(t todo) bool {
 	switch t.Type {
-	case "apple_add", "sc_like", "sc_unlike", "playlist_add", "library_apple", "library_sc":
+	case "apple_add", "sc_like", "sc_unlike", "playlist_add", "library_apple", "library_sc", "free_download":
 		return true
 	case "cart_add":
 		return t.Store == "Beatport" || t.Store == "Bandcamp"
@@ -246,6 +246,24 @@ func resultPatch(typ string, ok bool, reason, price string) func(map[string]any)
 			delete(i, "unlikeUrl")
 			if str(i["pushResult"]) != "" {
 				i["pushResult"] = "added to Apple Music (SoundCloud like removed)"
+			}
+		}
+	case "free_download":
+		return func(i map[string]any) {
+			u := str(sub(i, "best")["url"])
+			switch {
+			case ok:
+				i["freeDownloadedAt"] = now
+			case reason == "gate":
+				i["needsYou"] = map[string]any{"step": "Free download behind a follow/repost gate (Clean Crate never follows or reposts for you)", "url": u, "at": now}
+			case reason == "needs_email":
+				i["needsYou"] = map[string]any{"step": "Free download asks for your email", "url": u, "at": now}
+			case reason == "wrong_match":
+				i["freeOk"], i["note"] = false, "Free file was a different version"
+			case reason == "not_free" || reason == "no_download" || reason == "not_found":
+				i["freeOk"], i["note"] = false, "No free download there anymore"
+			default:
+				i["lastTry"] = map[string]any{"at": now, "type": typ, "reason": reason}
 			}
 		}
 	case "cart_add":

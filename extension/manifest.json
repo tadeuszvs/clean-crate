@@ -1,17 +1,37 @@
 {
   "manifest_version": 3,
   "name": "Clean Crate",
-  "version": "0.6.2",
-  "description": "Keeps your music libraries in step with Clean Crate: Apple Music library, SoundCloud likes and store carts, in your own signed-in browser.",
-  "permissions": ["alarms", "tabs", "scripting", "storage"],
+  "version": "0.7.0",
+  "description": "Keeps your music libraries in step with Clean Crate (Apple Music library, SoundCloud likes, store carts) and fetches free downloads, in your own signed-in browser.",
+  "permissions": [
+    "alarms",
+    "tabs",
+    "scripting",
+    "storage",
+    "downloads"
+  ],
   "host_permissions": [
     "http://127.0.0.1:47823/*",
     "https://soundcloud.com/*",
     "https://music.apple.com/*",
     "https://www.beatport.com/*",
-    "https://*.bandcamp.com/*"
+    "https://*.bandcamp.com/*",
+    "https://bandcamp.com/*",
+    "<all_urls>"
   ],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Clean Crate", "default_popup": "popup.html", "default_icon": { "32": "icon32.png", "128": "icon128.png" } },
-  "icons": { "32": "icon32.png", "128": "icon128.png" }
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Clean Crate",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "32": "icon32.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "32": "icon32.png",
+    "128": "icon128.png"
+  }
 }

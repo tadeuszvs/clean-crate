@@ -318,3 +318,92 @@ async function ccReadScLikes() {
   }
   return { ok: still >= 25, reason: still >= 25 ? '' : 'likes read incomplete', songs: [...seen.values()] };
 }
+
+// ---------------------------------------------------------------- free downloads (Dec 3, 2026)
+// Downloads only: never follows, likes, reposts or comments to unlock a file, never types an email.
+// The file lands in Downloads; the Companion checks it's the right song, grades it and files it.
+
+// Bandcamp track page: "Free Download", or "Buy Digital Track" with name-your-price set to 0.
+async function ccBandcampFree(t) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const btns = () => [...document.querySelectorAll('button.download-link, button.buy-link')];
+  for (let k = 0; k < 16 && !btns().length; k++) await sleep(500);
+  const parts = t.track.split(' - ');
+  const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
+  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix', 'clean', 'explicit'].includes(w));
+  const page = norm(document.title + ' ' + ((document.querySelector('h2.trackTitle') || {}).textContent || ''));
+  if (tw.length && !tw.every((w) => (' ' + page + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
+  const free = btns().find((b) => /free download/i.test(b.textContent || ''));
+  const nyp = /name your price/i.test((document.querySelector('.buyItem, #trackInfoInner') || document.body).innerText || '');
+  const buy = btns().find((b) => /buy digital track|^\s*digital track\s*$/i.test(b.textContent || ''));
+  const btn = free || (nyp && buy);
+  if (!btn) return { ok: false, reason: 'not_free' };
+  btn.click();
+  let dlg = null;
+  for (let k = 0; k < 12 && !(dlg = [...document.querySelectorAll('.ui-dialog')].find((d) => d.offsetParent)); k++) await sleep(400);
+  if (!dlg) return { ok: false, reason: 'no download box' };
+  const price = dlg.querySelector('#userPrice');
+  if (price && price.offsetParent) {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    price.focus(); set.call(price, '0'); ['input', 'keyup', 'change'].forEach((e) => price.dispatchEvent(new Event(e, { bubbles: true })));
+    await sleep(800);
+  }
+  const email = dlg.querySelector('#fan_email_address');
+  if (email && email.offsetParent) return { ok: false, reason: 'needs_email' };
+  const go = [...dlg.querySelectorAll('a, button')].find((b) => b.offsetParent && /download to your computer|download now/i.test(b.textContent || ''));
+  if (!go) {
+    if (/\bminimum\b|or more/i.test(dlg.innerText || '')) return { ok: false, reason: 'not_free' };
+    return { ok: false, reason: 'no download button' };
+  }
+  go.click();
+  return { ok: true, next: 'bandcamp_download_page' };
+}
+
+// Bandcamp's download page (bandcamp.com/download?…): pick FLAC (else WAV), wait for the file to be
+// ready, and hand back the link. The background page starts the download.
+async function ccBandcampDownloadPage() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let k = 0; k < 20 && !document.querySelector('.item-format, .download-format-tmp, a.item-button'); k++) await sleep(500);
+  const fmtBtn = document.querySelector('.item-format');
+  if (fmtBtn) {
+    fmtBtn.click(); await sleep(600);
+    const opts = [...document.querySelectorAll('.formats li, .formats-container li, li[data-value]')];
+    const pick = opts.find((o) => /^\s*flac\b/i.test(o.textContent || '')) || opts.find((o) => /^\s*wav\b/i.test(o.textContent || ''));
+    if (pick) { pick.click(); await sleep(800); }
+  }
+  for (let k = 0; k < 120; k++) {
+    const a = [...document.querySelectorAll('a.item-button, .download-title a')].find((x) => x.offsetParent && /^https?:/.test(x.href || ''));
+    if (a) return { ok: true, href: a.href };
+    await sleep(500);
+  }
+  return { ok: false, reason: 'file was not ready' };
+}
+
+// SoundCloud track page with downloads turned on: More (…) → Download file.
+async function ccScDownload(t) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const docs = () => [document, ...[...document.querySelectorAll('iframe')].map((f) => { try { return f.contentDocument; } catch (e) { return null; } }).filter(Boolean)];
+  const find = (re, sel) => { for (const d of docs()) { const x = [...d.querySelectorAll(sel)].find((b) => b.getBoundingClientRect().width && re.test((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '') + ' ' + (b.title || ''))); if (x) return x; } return null; };
+  let more = null;
+  for (let k = 0; k < 24 && !(more = find(/^\s*more\b/i, 'button')); k++) await sleep(500);
+  const txt = docs().map((d) => d.body ? d.body.innerText.slice(0, 2000) : '').join(' ');
+  if (!more) return { ok: false, reason: /not found|can.t find that track/i.test(txt) ? 'not_found' : 'no menu' };
+  const parts = t.track.split(' - ');
+  const title = parts.length > 1 ? parts.slice(1).join(' - ') : t.track;
+  const tw = norm(title).split(' ').filter((w) => w.length > 1 && !['feat', 'ft', 'original', 'mix', 'free', 'download', 'dl'].includes(w));
+  const heading = norm(document.title + ' ' + txt.slice(0, 400));
+  if (tw.length && !tw.every((w) => (' ' + heading + ' ').includes(' ' + w + ' '))) return { ok: false, reason: 'wrong_match' };
+  more.click(); await sleep(900);
+  const dl = find(/download file|^\s*download\s*$/i, 'button, a, [role="menuitem"]');
+  if (!dl) { more.click(); return { ok: false, reason: 'no_download' }; }
+  dl.click();
+  return { ok: true, next: 'wait_download' };
+}
+
+// Any other page (an artist or label site): a direct link to an audio file or zip.
+function ccFindFileLink() {
+  const a = [...document.querySelectorAll('a[href]')].map((x) => x.href).find((h) => /\.(wav|aiff?|flac|mp3|zip)(\?|$)/i.test(h));
+  return a ? { ok: true, href: a } : { ok: false, reason: 'no file link' };
+}

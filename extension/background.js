@@ -20,6 +20,7 @@ const plan = {
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
   library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 200e3 },
   library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 200e3 },
+  free_download: { timeout: 240e3 },
 };
 function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }
 
@@ -69,7 +70,86 @@ function openWindow(url) {
   });
 }
 
+// ---------------------------------------------------------------- free downloads
+const GATE = /(hypeddit\.com|toneden\.io|backstaged\.io|droploud\.net|fanlink\.to|feature\.fm|gate\.fm|smarturl\.it|lnk\.to|ffm\.to|linktr\.ee|show\.co)/i;
+function directUrl(u) {
+  try {
+    const url = new URL(u);
+    if (/dropbox\.com$/.test(url.hostname)) { url.searchParams.set('dl', '1'); return url.toString(); }
+    const g = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/);
+    if (g) return 'https://drive.usercontent.google.com/download?export=download&confirm=t&id=' + g[1];
+    if (/\.(wav|aiff?|flac|mp3|m4a|zip)$/i.test(url.pathname)) return u;
+  } catch (e) {}
+  return null;
+}
+// Wait for a download that starts after `since` to finish; its file name, or null.
+async function waitDownload(since, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const items = await chrome.downloads.search({ startedAfter: new Date(since).toISOString() });
+    const done = items.find((d) => d.state === 'complete');
+    if (done) return done.filename;
+    if (items.length && items.every((d) => d.state === 'interrupted')) return null;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return null;
+}
+async function startDownload(url, since) {
+  await chrome.downloads.download({ url, conflictAction: 'uniquify' });
+  return waitDownload(since, 170e3);
+}
+async function inTab(tabId, func, args) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, func, args: args || [] });
+  return (res && res.result) || { ok: false, reason: 'no result' };
+}
+function waitUrl(tabId, re, ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(l); resolve(false); }, ms);
+    function l(id, info, tab) { if (id === tabId && info.status === 'complete' && re.test(tab.url || '')) { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(l); resolve(true); } }
+    chrome.tabs.onUpdated.addListener(l);
+  });
+}
+async function freeDownload(t, ref) {
+  const since = Date.now() - 1000;
+  if (GATE.test(t.url)) return { ok: false, reason: 'gate' };
+  const direct = directUrl(t.url);
+  if (direct) { const f = await startDownload(direct, since); return f ? { ok: true, file: f } : { ok: false, reason: 'download failed' }; }
+  let tabId = null;
+  try {
+    tabId = await openTab(t.url); ref.tabId = tabId;
+    await new Promise((r) => setTimeout(r, 2500));
+    const tab = await chrome.tabs.get(tabId);
+    if (GATE.test(tab.url || '')) return { ok: false, reason: 'gate' };
+    if (/bandcamp\.com/.test(tab.url || '')) {
+      const r1 = await inTab(tabId, ccBandcampFree, [t]);
+      if (!r1.ok) return r1;
+      const onPage = await waitUrl(tabId, /bandcamp\.com\/download/, 30e3);
+      if (!onPage) return { ok: false, reason: 'no download page' };
+      await new Promise((r) => setTimeout(r, 2000));
+      const r2 = await inTab(tabId, ccBandcampDownloadPage, []);
+      if (!r2.ok) return r2;
+      const f = await startDownload(r2.href, since);
+      return f ? { ok: true, file: f } : { ok: false, reason: 'download failed' };
+    }
+    if (/soundcloud\.com/.test(tab.url || '')) {
+      const r1 = await inTab(tabId, ccScDownload, [t]);
+      if (!r1.ok) return r1;
+      const f = await waitDownload(since, 120e3);
+      return f ? { ok: true, file: f } : { ok: false, reason: 'download did not start' };
+    }
+    const r = await inTab(tabId, ccFindFileLink, []);
+    if (!r.ok) return { ok: false, reason: 'page' };
+    const f = await startDownload(r.href, since);
+    return f ? { ok: true, file: f } : { ok: false, reason: 'download failed' };
+  } catch (e) {
+    return { ok: false, reason: String(e && e.message || e).slice(0, 120) };
+  } finally {
+    if (tabId !== null) chrome.tabs.remove(tabId).catch(() => {});
+  }
+}
+
 async function doActionInner(t, ref) {
+  if (t.type === 'free_download') return freeDownload(t, ref);
   const p = planFor(t);
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
@@ -115,7 +195,7 @@ async function run() {
     let n = 0;
     for (const t of todo) {
       if (n >= PER_RUN) break;
-      const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? (t.store || 'store').toLowerCase() : 'soundcloud';
+      const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? (t.store || 'store').toLowerCase() : t.type === 'free_download' ? 'free:' + t.id : 'soundcloud';
       if (blocked.has(site)) continue;
       const key = t.type + '|' + t.id, tr = tries[key] || { n: 0, at: 0 };
       if (tr.n >= 3 && now - tr.at < 6 * 3600e3) continue;     // keeps failing: wait 6 hours
@@ -131,7 +211,7 @@ async function run() {
         if (res.reason === 'not_ready') waitPl[pk] = now; else delete waitPl[pk];
       }
       n++;
-      if (res.ok || (t.type !== 'playlist_add' && ['wrong_match', 'owned', 'not_found', 'free'].includes(res.reason)) || res.reason === 'not_ready') delete tries[key];
+      if (res.ok || (t.type !== 'playlist_add' && ['wrong_match', 'owned', 'not_found', 'free', 'gate', 'needs_email', 'not_free', 'no_download'].includes(res.reason)) || res.reason === 'not_ready') delete tries[key];
       else tries[key] = { n: tr.n + 1, at: now };
       if (res.reason === 'signed_out') blocked.add(site);
       log.push({ at: now, v: chrome.runtime.getManifest().version, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });

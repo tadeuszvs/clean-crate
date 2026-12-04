@@ -955,3 +955,30 @@ func TestDJSourcesKeysStrays(t *testing.T) {
 		t.Fatal("copied file still listed")
 	}
 }
+
+func TestFreeDownloadResults(t *testing.T) {
+	if !byExtension(todo{Type: "free_download"}) {
+		t.Fatal("free downloads should go to the extension")
+	}
+	i := map[string]any{"best": map[string]any{"url": "https://hypeddit.com/x", "free": true}, "freeOk": true}
+	resultPatch("free_download", false, "gate", "")(i)
+	if n, _ := i["needsYou"].(map[string]any); n == nil || n["url"] != "https://hypeddit.com/x" {
+		t.Fatalf("gate: %v", i)
+	}
+	j := map[string]any{"best": map[string]any{"url": "u", "free": true}, "freeOk": true}
+	resultPatch("free_download", true, "", "")(j)
+	if j["freeDownloadedAt"] == nil {
+		t.Fatal("download not recorded")
+	}
+	items := []map[string]any{{"id": "a", "q": "A - B", "status": "get", "best": map[string]any{"url": "https://x.bandcamp.com/track/b", "free": true}, "freeOk": true, "freeDownloadedAt": j["freeDownloadedAt"]}}
+	for _, td := range buildTodo(items) {
+		if td.Type == "free_download" {
+			t.Fatal("asked again right after downloading")
+		}
+	}
+	k := map[string]any{"best": map[string]any{"url": "u", "free": true}, "freeOk": true}
+	resultPatch("free_download", false, "not_free", "")(k)
+	if k["freeOk"] != false || k["note"] == "" {
+		t.Fatalf("not free: %v", k)
+	}
+}
