@@ -19,7 +19,7 @@ const plan = {
   playlist_add_apple: { wait: 2500, func: ccApplePlaylist, args: (t) => [t], window: true },
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
   library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 200e3 },
-  library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], timeout: 140e3 },
+  library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 200e3 },
 };
 function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }
 

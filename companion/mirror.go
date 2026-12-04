@@ -32,8 +32,11 @@ type libSong struct {
 
 type libSnap struct {
 	At    string    `json:"at"`
+	V     int       `json:"v"` // read method version: a newer method re-reads right away
 	Songs []libSong `json:"songs"`
 }
+
+const snapV = 2
 
 func snapPath(which string) string { return filepath.Join(dataDir, "library-"+which+".json") }
 
@@ -49,11 +52,11 @@ func snapDue(which string) bool {
 	var s libSnap
 	loadJSON(snapPath(which), &s)
 	t, err := time.Parse(time.RFC3339, s.At)
-	return err != nil || time.Since(t) > 24*time.Hour
+	return err != nil || s.V < snapV || time.Since(t) > 24*time.Hour
 }
 
 func saveSnap(which string, songs []libSong) {
-	saveJSON(snapPath(which), libSnap{At: time.Now().Format(time.RFC3339), Songs: songs})
+	saveJSON(snapPath(which), libSnap{At: time.Now().Format(time.RFC3339), V: snapV, Songs: songs})
 }
 
 func keyOf(artist, title string) string {
@@ -96,7 +99,8 @@ func buildMirror(items []map[string]any) map[string]any {
 			byRel[k[:i]] = [2]string{v["a"], v["t"]}
 		}
 	}
-	assets := map[string]string{} // key -> rel
+	assets := map[string]string{}      // key -> rel
+	assetTitles := map[string]string{} // "|title" for files with no artist tag -> rel
 	for _, f := range listLibrary() {
 		at, ok := byRel[f.Rel]
 		a, t := at[0], at[1]
@@ -110,6 +114,9 @@ func buildMirror(items []map[string]any) map[string]any {
 		}
 		if k := keyOf(a, t); k != "|" {
 			assets[k] = f.Rel
+			if strings.HasPrefix(k, "|") {
+				assetTitles[k] = f.Rel
+			}
 		}
 	}
 	inCrate := map[string]bool{}
@@ -134,9 +141,24 @@ func buildMirror(items []map[string]any) map[string]any {
 			scKeys[keyOf(a, t)] = libSong{T: t, A: a, U: s.U}
 		}
 	}
+	titleOnly := func(k string) string { return "|" + strings.SplitN(k, "|", 2)[1] }
+	inAssets := func(k string) bool {
+		if _, ok := assets[k]; ok {
+			return true
+		}
+		_, ok := assetTitles[titleOnly(k)]
+		return ok
+	}
+	libTitles := map[string]bool{}
+	for k := range appleKeys {
+		libTitles[titleOnly(k)] = true
+	}
+	for k := range scKeys {
+		libTitles[titleOnly(k)] = true
+	}
 	var get, add, unlike []map[string]any
 	for k, s := range appleKeys {
-		if _, ok := assets[k]; !ok && !inCrate[k] {
+		if !inAssets(k) && !inCrate[k] {
 			get = append(get, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "from": "Apple Music", "album": s.Al})
 		}
 	}
@@ -145,13 +167,16 @@ func buildMirror(items []map[string]any) map[string]any {
 			unlike = append(unlike, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "url": s.U})
 			continue
 		}
-		if _, ok := assets[k]; !ok && !inCrate[k] {
+		if !inAssets(k) && !inCrate[k] {
 			get = append(get, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "from": "SoundCloud likes", "url": s.U})
 		}
 	}
 	for k, rel := range assets {
 		_, a := appleKeys[k]
 		_, s := scKeys[k]
+		if strings.HasPrefix(k, "|") && libTitles[k] { // no artist tag on the file: the title is enough
+			a = true
+		}
 		if !a && !s && (useApple || useSC) {
 			parts := strings.SplitN(k, "|", 2)
 			base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))

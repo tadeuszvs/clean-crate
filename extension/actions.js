@@ -300,7 +300,7 @@ async function ccReadScLikes() {
   const seen = new Map();
   let still = 0;
   const t0 = Date.now();
-  while (Date.now() - t0 < 110e3 && still < 12) {
+  while (Date.now() - t0 < 170e3 && still < 25) {
     const before = seen.size;
     document.querySelectorAll('.badgeList__item, .soundList__item').forEach((li) => {
       const a = li.querySelector('a.playableTile__mainHeading, .playableTile__mainHeading a, a.soundTitle__title, a[href]');
@@ -309,8 +309,11 @@ async function ccReadScLikes() {
       if (h && !seen.has(h)) seen.set(h, { t: (a.innerText || '').trim(), a: ((u && u.innerText) || '').trim(), u: 'https://soundcloud.com' + h.split('?')[0] });
     });
     still = seen.size === before ? still + 1 : 0;
+    const last = [...document.querySelectorAll('.badgeList__item, .soundList__item')].pop();
+    if (last) last.scrollIntoView({ block: 'end' });
     window.scrollTo(0, document.body.scrollHeight);
-    await sleep(400);
+    window.dispatchEvent(new Event('scroll'));
+    await sleep(500);
   }
-  return { ok: still >= 12, reason: still >= 12 ? '' : 'likes read incomplete', songs: [...seen.values()] };
+  return { ok: still >= 25, reason: still >= 25 ? '' : 'likes read incomplete', songs: [...seen.values()] };
 }
