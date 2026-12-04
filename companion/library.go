@@ -12,11 +12,10 @@ package main
 
 import (
 	"encoding/json"
-	"encoding/xml"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,7 +29,8 @@ type libEntry struct {
 	R string  `json:"r"`           // path inside the DJ folder ("BADQUALITY/…" for the low-quality folder)
 	N string  `json:"n,omitempty"` // genre (folder)
 	B float64 `json:"b,omitempty"` // BPM
-	K string  `json:"k,omitempty"` // key as Rekordbox or the tags write it
+	K string  `json:"k,omitempty"` // key as the DJ software or the tags write it (Camelot when estimated)
+	E int     `json:"e,omitempty"` // 1 = key estimated by Clean Crate
 	P int     `json:"p,omitempty"` // Rekordbox play count (from his export)
 	X int     `json:"x,omitempty"` // 1 = in Rekordbox
 	D int64   `json:"d,omitempty"` // file date (unix seconds)
@@ -47,9 +47,8 @@ type rbExpTrack struct {
 
 var (
 	lastLib    time.Time
-	expCache   struct{ key string; tracks map[string]rbExpTrack }
 	tagsCache  map[string][]string
-	libVersion = 2
+	libVersion = 3
 )
 
 // rbExportDirs: where Rekordbox's "Export Collection in xml format" file is likely saved.
@@ -108,113 +107,6 @@ func findRBExport() (string, time.Time) {
 	return best, bestT
 }
 
-// readRBExport: every collection track of a Rekordbox export, by lower-case file name.
-func readRBExport(p string) (map[string]rbExpTrack, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	out := map[string]rbExpTrack{}
-	dec := xml.NewDecoder(f)
-	inColl := false
-	for {
-		tok, err := dec.Token()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return out, err
-		}
-		switch t := tok.(type) {
-		case xml.StartElement:
-			if t.Name.Local == "COLLECTION" {
-				inColl = true
-			}
-			if t.Name.Local != "TRACK" || !inColl {
-				continue
-			}
-			var e rbExpTrack
-			loc := ""
-			for _, a := range t.Attr {
-				switch a.Name.Local {
-				case "Location":
-					loc = a.Value
-				case "Tonality":
-					e.K = a.Value
-				case "AverageBpm":
-					e.B, _ = strconv.ParseFloat(a.Value, 64)
-				case "PlayCount":
-					e.P, _ = strconv.Atoi(a.Value)
-				case "Genre":
-					e.N = a.Value
-				case "Artist":
-					e.A = a.Value
-				case "Name":
-					e.T = a.Value
-				}
-			}
-			if loc == "" {
-				continue
-			}
-			if u, err := url.PathUnescape(loc); err == nil {
-				loc = u
-			}
-			name := strings.ToLower(loc[strings.LastIndexAny(loc, `/\`)+1:])
-			out[name] = e
-		case xml.EndElement:
-			if t.Name.Local == "COLLECTION" {
-				inColl = false
-			}
-		}
-	}
-	return out, nil
-}
-
-type playMemo struct {
-	Exports []struct {
-		At     string         `json:"at"`
-		Counts map[string]int `json:"counts"`
-	} `json:"exports"`
-}
-
-// playDeltas: plays since his previous export (nil when there's only one export so far).
-func playDeltas(at time.Time, tr map[string]rbExpTrack) map[string]int {
-	p := filepath.Join(dataDir, "rb-plays.json")
-	var m playMemo
-	loadJSON(p, &m)
-	stamp := at.UTC().Format(time.RFC3339)
-	if len(m.Exports) == 0 || m.Exports[len(m.Exports)-1].At != stamp {
-		counts := map[string]int{}
-		for k, e := range tr {
-			if e.P > 0 {
-				counts[k] = e.P
-			}
-		}
-		m.Exports = append(m.Exports, struct {
-			At     string         `json:"at"`
-			Counts map[string]int `json:"counts"`
-		}{stamp, counts})
-		if len(m.Exports) > 2 {
-			m.Exports = m.Exports[len(m.Exports)-2:]
-		}
-		if !cfg.DryRun {
-			saveJSON(p, m)
-		}
-	}
-	if len(m.Exports) < 2 {
-		return nil
-	}
-	prev, cur := m.Exports[0].Counts, m.Exports[1].Counts
-	d := map[string]int{}
-	for k, n := range cur {
-		if n > prev[k] {
-			d[k] = n - prev[k]
-		}
-	}
-	return d
-}
-
 func libGenre(rel string) string {
 	r := strings.TrimPrefix(rel, "BADQUALITY/")
 	if !strings.Contains(r, "/") {
@@ -254,8 +146,9 @@ func tagsFor(f libFile, budget *int) []string {
 	return t
 }
 
-// buildLibrary: the index, its summary and what he has been playing.
-func buildLibrary(items []map[string]any) map[string]any {
+// buildLibrary: the index, its summary, what he has been playing, and Rekordbox tracks that live
+// outside his DJ folders. rb is the "__rbexport" record (may be nil).
+func buildLibrary(items []map[string]any, rb map[string]any) map[string]any {
 	files := listLibrary()
 	gcache := map[string]map[string]string{}
 	loadJSON(filepath.Join(dataDir, "grades.json"), &gcache)
@@ -263,21 +156,7 @@ func buildLibrary(items []map[string]any) map[string]any {
 	if prefStr(items, "dj", "rekordbox") != "rekordbox" {
 		rbOK = false
 	}
-	expPath, expAt := findRBExport()
-	var exp map[string]rbExpTrack
-	var deltas map[string]int
-	if expPath != "" {
-		key := expPath + "|" + expAt.String()
-		if expCache.key != key {
-			if t, err := readRBExport(expPath); err == nil && len(t) > 0 {
-				expCache.key, expCache.tracks = key, t
-			}
-		}
-		if expCache.key == key {
-			exp = expCache.tracks
-			deltas = playDeltas(expAt, exp)
-		}
-	}
+	sources := djSources(items, rb)
 	// BPM / key the app already knows from the store lookup, for files Clean Crate filed
 	crateBK := map[string][2]any{}
 	for _, i := range items {
@@ -285,10 +164,11 @@ func buildLibrary(items []map[string]any) map[string]any {
 			crateBK[lf] = [2]any{i["bpm"], i["key"]}
 		}
 	}
-	budget := 150
+	budget, keyBudget := 150, 25
 	out := make([]libEntry, 0, len(files))
 	sum := map[string]any{}
-	graded, low, inRB, withBPM, withKey, plays := 0, 0, 0, 0, 0, 0
+	graded, low, inRB, withBPM, withKey, estKeys := 0, 0, 0, 0, 0, 0
+	names := map[string]bool{}
 	for _, f := range files {
 		e := libEntry{R: f.Rel, N: libGenre(f.Rel)}
 		fi, err := os.Stat(f.Full)
@@ -312,6 +192,7 @@ func buildLibrary(items []map[string]any) map[string]any {
 		}
 		n := normPath(f.Full)
 		fileKey := strings.ToLower(filepath.Base(f.Full))
+		names[fileKey] = true
 		if rbOK && (known[n] || known["~"+tailKey(n)] || known["#"+fileKey]) {
 			e.X = 1
 			inRB++
@@ -321,11 +202,20 @@ func buildLibrary(items []map[string]any) map[string]any {
 		} else if b := rbBPM["#"+fileKey]; b > 0 {
 			e.B = b
 		}
-		if x, ok := exp[fileKey]; ok {
+		for _, src := range sources {
+			x, ok := src.Tracks[fileKey]
+			if !ok {
+				continue
+			}
 			if e.B == 0 && x.B > 0 {
 				e.B = x.B
 			}
-			e.K, e.P = x.K, x.P
+			if e.K == "" {
+				e.K = x.K
+			}
+			if e.P == 0 {
+				e.P = x.P
+			}
 			if e.N == "" {
 				e.N = x.N
 			}
@@ -349,6 +239,12 @@ func buildLibrary(items []map[string]any) map[string]any {
 				e.K = str(c[1])
 			}
 		}
+		if e.K == "" {
+			if k, ok := detectKey(f, fi.Size(), fi.ModTime().Unix(), &keyBudget); ok && k != "" {
+				e.K, e.E = k, 1
+				estKeys++
+			}
+		}
 		e.B = float64(int(e.B*10+0.5)) / 10
 		if e.G != "" {
 			graded++
@@ -362,49 +258,97 @@ func buildLibrary(items []map[string]any) map[string]any {
 		if e.K != "" {
 			withKey++
 		}
-		plays += e.P
 		out = append(out, e)
 	}
 	if tagsCache != nil && !cfg.DryRun {
 		saveJSON(filepath.Join(dataDir, "tags.json"), tagsCache)
 	}
+	if keyCache != nil && !cfg.DryRun {
+		saveJSON(filepath.Join(dataDir, "keys.json"), keyCache)
+	}
 	sort.Slice(out, func(a, b int) bool { return out[a].D > out[b].D })
 	sum["files"], sum["graded"], sum["low"] = len(out), graded, low
 	sum["rekordbox"], sum["inRekordbox"] = rbOK, inRB
-	sum["bpm"], sum["key"] = withBPM, withKey
+	sum["bpm"], sum["key"], sum["keyEstimated"] = withBPM, withKey, estKeys
 	rec := map[string]any{"kind": "library", "deleted": true, "q": "(your library)", "v": libVersion,
 		"tracks": out, "sum": sum, "companion": version}
-	if expPath != "" {
-		rec["export"] = map[string]any{"file": filepath.Base(expPath), "at": expAt.UTC().Format(time.RFC3339), "plays": plays}
+	var srcNames []any
+	for _, src := range sources {
+		srcNames = append(srcNames, map[string]any{"name": src.Name, "at": src.At.UTC().Format(time.RFC3339), "tracks": len(src.Tracks)})
 	}
-	rec["played"] = playedSummary(out, deltas)
+	rec["sources"] = srcNames
+	if len(sources) > 0 {
+		deltas, days := playDeltas(sources[0].Name, sources[0].At, sources[0].Tracks)
+		rec["played"] = playedSummary(sources[0].Tracks, deltas, days, sources[0].Name)
+	}
+	if rb != nil {
+		st := strayFiles(rb, names)
+		rec["strays"] = st
+	}
 	return rec
 }
 
+// strayFiles: tracks in his Rekordbox that are on this computer but outside his DJ folders (and not
+// Rekordbox's own sampler or demo sounds, and not already in the DJ folder under the same name).
+func strayFiles(rb map[string]any, inLib map[string]bool) []any {
+	assets, low := normPath(cfg.Assets)+"/", normPath(lowRoot())+"/"
+	out := []any{}
+	for _, p := range rbRecordPaths(rb) {
+		n := normPath(p)
+		if strings.HasPrefix(n, assets) || (low != "/" && strings.HasPrefix(n, low)) || !audioExt.MatchString(n) {
+			continue
+		}
+		if strings.Contains(n, "/rekordbox/sampler/") || strings.Contains(n, "/pioneerdj/") || strings.Contains(n, "/rekordbox/demo") {
+			continue
+		}
+		if inLib[strings.ToLower(filepath.Base(filepath.FromSlash(p)))] {
+			continue
+		}
+		if fi, err := os.Stat(filepath.FromSlash(p)); err != nil || fi.IsDir() {
+			continue
+		}
+		out = append(out, p)
+		if len(out) >= 400 {
+			break
+		}
+	}
+	return out
+}
+
 // playedSummary: what he has been playing — since his last export when there are two, else all time.
-func playedSummary(lib []libEntry, deltas map[string]int) map[string]any {
+func playedSummary(tracks map[string]rbExpTrack, deltas map[string]int, days int, src string) map[string]any {
 	type pc struct {
 		e libEntry
 		n int
 	}
 	var list []pc
-	for _, e := range lib {
-		n := e.P
+	for name, x := range tracks {
+		n := x.P
 		if deltas != nil {
-			n = deltas[strings.ToLower(filepath.Base(e.R))]
+			n = deltas[name]
 		}
-		if n > 0 {
-			list = append(list, pc{e, n})
+		if n <= 0 || strings.Contains(name, "sampler") {
+			continue
 		}
+		e := libEntry{A: x.A, T: x.T, R: name}
+		if e.T == "" {
+			e.T = strings.TrimSuffix(name, filepath.Ext(name))
+		}
+		list = append(list, pc{e, n})
 	}
 	if len(list) == 0 {
 		return nil
 	}
-	sort.Slice(list, func(a, b int) bool { return list[a].n > list[b].n })
+	sort.Slice(list, func(a, b int) bool {
+		if list[a].n != list[b].n {
+			return list[a].n > list[b].n
+		}
+		return list[a].e.R < list[b].e.R
+	})
 	artists := map[string]int{}
 	names := map[string]string{}
 	for _, x := range list {
-		for _, a := range artistSep.Split(x.e.A, -1) {
+		for _, a := range playedSep.Split(x.e.A, -1) {
 			a = strings.TrimSpace(a)
 			if a == "" {
 				continue
@@ -432,13 +376,13 @@ func playedSummary(lib []libEntry, deltas map[string]int) map[string]any {
 		if k >= 30 {
 			break
 		}
-		top = append(top, map[string]any{"q": strings.TrimPrefix(x.e.A+" - "+x.e.T, " - "), "n": x.n, "r": x.e.R})
+		top = append(top, map[string]any{"q": strings.TrimPrefix(x.e.A+" - "+x.e.T, " - "), "n": x.n})
 	}
 	span := "all time"
 	if deltas != nil {
-		span = "since your last export"
+		span = "in the last " + strconv.Itoa(days) + " days"
 	}
-	return map[string]any{"span": span, "artists": al, "tracks": top}
+	return map[string]any{"span": span, "artists": al, "tracks": top, "source": src}
 }
 
 // libraryPatch puts the index in the crate when it changed (at most every 20 minutes, sooner after a
@@ -448,7 +392,7 @@ func libraryPatch(items []map[string]any, patches map[string]map[string]any, for
 		return
 	}
 	lastLib = time.Now()
-	rec := buildLibrary(items)
+	rec := buildLibrary(items, rbExportPatch(items, patches))
 	var cur map[string]any
 	for _, i := range items {
 		if str(i["id"]) == "__library" {
@@ -479,3 +423,19 @@ func libraryPatch(items []map[string]any, patches map[string]map[string]any, for
 		patches["__library"] = rec
 	}
 }
+
+// currentRB: the Rekordbox collection record this round (a fresh one from patches, else the crate's).
+func currentRB(items []map[string]any, patches map[string]map[string]any) map[string]any {
+	if p := patches["__rbexport"]; p != nil {
+		return p
+	}
+	for _, i := range items {
+		if str(i["id"]) == "__rbexport" {
+			return i
+		}
+	}
+	return nil
+}
+
+// playedSep splits co-artists but keeps duo names like "Chase & Status" whole.
+var playedSep = regexp.MustCompile(`(?i)\s*(,|;|/|\bfeat\.?\s|\bft\.?\s|\sx\s|\swith\s)\s*`)

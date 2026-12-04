@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.29"
+const version = "companion-1.30"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -360,6 +360,7 @@ func tick(force bool) bool {
 	rekordboxSync(items, len(queue) > 0 || sendSets)
 	mirrorPatches(items, patches)
 	libraryPatch(items, patches, len(queue) > 0)
+	strayCopies(items, currentRB(items, patches))
 	if p := noticesPatch(items); p != nil {
 		patches["__notices"] = p
 	}

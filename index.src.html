@@ -397,6 +397,10 @@ canvas.spec { width: 100%; height: 170px; display: block; }
 .set-form input[type=checkbox] { padding: 0; width: auto; }
 .pick-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .pick-list button { width: 100%; justify-content: space-between; padding: 8px 12px; font-size: 14px; border-radius: 10px; }
+.drop-xml { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 18px; border: 2px dashed var(--line); border-radius: 14px; text-align: center; cursor: pointer; }
+.drop-xml.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.drop-xml input { display: none; }
+.steps-num { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: 14.5px; }
 </style>
 </head>
 <body>
@@ -426,6 +430,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       <ol class="steps" id="home-steps"></ol>
     </div>
     <div class="card" id="home-health"></div>
+    <div class="card" id="home-dj" hidden></div>
     <div class="card" id="home-needs"></div>
     <div class="home-tiles" id="home-tiles"></div>
     <div class="card" id="home-played" hidden></div>
@@ -439,6 +444,7 @@ canvas.spec { width: 100%; height: 170px; display: block; }
       <p class="hint">Build a set from the tracks in your DJ folder, in an order that mixes (BPM and key), then send it to your DJ software as a playlist.</p>
       <div class="row" style="margin: 12px 0"><button class="primary" type="button" id="set-new">New set</button></div>
       <div id="sets-list"></div>
+      <div id="sets-rb" style="margin-top: 18px"></div>
     </div>
     <div id="set-edit" hidden>
       <div class="row" style="justify-content: space-between"><button class="linkish" type="button" id="set-back">&larr; All sets</button><button class="ghost danger" type="button" id="set-del">Delete set</button></div>

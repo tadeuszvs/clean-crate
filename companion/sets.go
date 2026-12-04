@@ -51,7 +51,15 @@ func liveSets(items []map[string]any) []djSet {
 		tr, _ := i["tracks"].([]any)
 		for _, x := range tr {
 			m, _ := x.(map[string]any)
-			full, _ := resolveLow(str(m["r"]), nil)
+			full := ""
+			if str(m["r"]) != "" {
+				full, _ = resolveLow(str(m["r"]), nil)
+			}
+			if full == "" && str(m["p"]) != "" { // a Rekordbox track that lives outside the DJ folders
+				if fi, err := os.Stat(filepath.FromSlash(str(m["p"]))); err == nil && !fi.IsDir() {
+					full = filepath.FromSlash(str(m["p"]))
+				}
+			}
 			if full == "" {
 				s.Missing = append(s.Missing, str(m["q"]))
 				continue

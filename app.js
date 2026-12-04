@@ -348,6 +348,22 @@
     MIRROR_SECTIONS.forEach(function (s) { if (!a[s.key]) n += m.counts[s.key] || 0; });
     return n;
   }
+  // Undo an approved library-check batch: whatever hasn't happened yet is taken back (not downloaded,
+  // not added to Apple Music, not unliked). Things already done stay; they show in the activity log.
+  var mirUndoMsg = '';
+  function undoMirror(key) {
+    var r = mirrorRec(); if (!r || !r.approve || !r.approve[key]) return { undone: 0, kept: 0 };
+    var since = r.approve[key] - 60000, pre = { get: 'lg', add: 'la', unlike: 'lu' }[key], undone = 0, kept = 0;
+    state.items.forEach(function (i) {
+      if (String(i.id).indexOf(pre) !== 0 || (i.added || i.updatedAt || 0) < since || i.undone) return;
+      var done = key === 'get' ? (i.status === 'got' || !!i.libraryFile || !!i.lastDownload) : key === 'add' ? !!(i.saved && i.saved.apple) : !!i.unlikedAt || !i.unlike;
+      if (done) { kept++; return; }
+      i.undone = Date.now(); i.deleted = true; if (key === 'unlike') i.unlike = false; commit(i); undone++;
+    });
+    r.approve = Object.assign({}, r.approve); delete r.approve[key];
+    commit(r); renderMirror(); renderBell();
+    return { undone: undone, kept: kept };
+  }
   function renderMirror() {
     if (!$('mirror-card')) return;
     var P = prefs(), mp = P.mirror || {};
@@ -358,6 +374,7 @@
     if (m.apple && m.apple.read) bits.push('Apple Music: ' + m.apple.songs + ' songs, read ' + mirAgo(Date.parse(m.apple.at)));
     if (m.sc && m.sc.read) bits.push('SoundCloud likes: ' + m.sc.songs + ', read ' + mirAgo(Date.parse(m.sc.at)));
     bits.push('Your folders: ' + m.assets + ' songs');
+    if (mirUndoMsg) bits.push(mirUndoMsg);
     $('mir-status').textContent = bits.join(' · ');
     var a = m.approve || {};
     MIRROR_SECTIONS.forEach(function (sec) {
@@ -369,7 +386,12 @@
       (m[sec.key] || []).slice(0, 400).forEach(function (x) { var li = document.createElement('li'); var t = document.createElement('span'); t.textContent = x.q + (x.from ? ' · ' + x.from : ''); li.appendChild(t); ul.appendChild(li); });
       wrap.appendChild(ul);
       var row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px';
-      if (a[sec.key]) { var d = document.createElement('span'); d.className = 'hint'; d.textContent = 'Approved ' + mirAgo(a[sec.key]) + ' — being done while the laptop is on.'; row.appendChild(d); }
+      if (a[sec.key]) {
+        var d = document.createElement('span'); d.className = 'hint'; d.textContent = 'Approved ' + mirAgo(a[sec.key]) + ' \u2014 being done while the laptop is on.'; row.appendChild(d);
+        var u = document.createElement('button'); u.className = 'ghost'; u.type = 'button'; u.textContent = 'Undo';
+        u.addEventListener('click', function () { var res = undoMirror(sec.key); mirUndoMsg = 'Undone: ' + res.undone + ' taken back' + (res.kept ? ', ' + res.kept + ' already done stay as they are.' : '.'); renderMirror(); });
+        row.appendChild(u);
+      }
       else {
         var b = document.createElement('button'); b.className = 'secondary'; b.type = 'button'; b.textContent = sec.act + ' (' + n + ')';
         b.addEventListener('click', function () { var r = mirrorRec(); if (!r) return; r.approve = Object.assign({}, r.approve || {}); r.approve[sec.key] = Date.now(); commit(r); renderMirror(); renderBell(); });
@@ -432,6 +454,9 @@
     if (pend) out.push({ text: 'Library cleanup ready: ' + pend + ' song' + (pend === 1 ? '' : 's') + ' to keep in one place.', go: function () { show('crate'); $('lib-note').click(); } });
     var mrec = mirrorRec(), mpend = mirrorPending(mrec);
     if (mpend) out.push({ text: 'Library check: ' + mpend + ' song' + (mpend === 1 ? '' : 's') + ' to review (libraries vs. your folders).', go: function () { show('crate'); $('crate-settings').hidden = false; $('mirror-card').open = true; $('mirror-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+    var Pn = prefs();
+    if ((Pn.dj || 'rekordbox') === 'rekordbox' && libRec() && rbStale() && Date.now() - (Pn.rbNagAt || 0) > 30 * 864e5)
+      out.push({ text: (rbRec() ? 'Time for a fresh Rekordbox collection export' : 'Add your Rekordbox collection') + ' (about a minute). It keeps your keys and play counts current.', go: function () { show('home'); $('home-dj').scrollIntoView({ behavior: 'smooth', block: 'start' }); }, done: function () { setPrefs({ rbNagAt: Date.now() }); } });
     var rec = null; state.items.forEach(function (i) { if (i.id === '__notices') rec = i; });
     if (rec && rec.list) {
       var dis = rec.dismissed || [];
@@ -2241,11 +2266,144 @@
     var exp = L.export;
     parts.push({ key: 'ready', label: 'Ready to mix (BPM and key)', w: 20, v: (vb + vk) / 2,
       detail: 'BPM known for ' + S.bpm + ', key for ' + S.key + ' of ' + files + '.' + (exp ? ' From your Rekordbox export of ' + mirAgo(Date.parse(exp.at)) + '.' : ''),
-      fix: vk < 0.95 ? (dj === 'rekordbox' ? { act: 'Fill in the keys', steps: ['In Rekordbox: File → Export Collection in xml format, and save it in Documents (any name). Clean Crate reads the keys and play counts from it within 20 minutes. Do it again now and then to keep your dig up to date.'] }
-        : { act: 'Fill in the keys', steps: ['Analyze your folders in ' + DJ_NAMES[dj] + ' and turn on writing BPM and key to the file tags, then Clean Crate picks them up.'] }) : null });
+      fix: vk < 0.95 ? (dj === 'rekordbox' ? { act: 'Fill in the keys', steps: ['Add your Rekordbox collection on the card below (one export, about a minute). Clean Crate also works out keys itself for files that have none, a few at a time.'] }
+        : { act: 'Fill in the keys', steps: ['Nothing to do: Clean Crate reads ' + DJ_NAMES[dj] + '\u2019s library and works out keys itself for files that have none, a few at a time.'] }) : null });
     var W = 0, V = 0; parts.forEach(function (p) { W += p.w; V += p.w * Math.max(0, Math.min(1, p.v)); });
     var score = Math.round(100 * V / W);
     return { score: score, label: score >= 90 ? 'Club ready' : score >= 75 ? 'Solid' : score >= 50 ? 'Needs some work' : 'Needs work', parts: parts, files: files };
+  }
+
+  /* =========================================================== his DJ software's library (Dec 3, 2026) */
+  // Rekordbox keeps keys and play counts in an encrypted database, so Clean Crate reads its collection
+  // export instead: dragged in here (read in this browser) or found by the companion. Same record either
+  // way ("__rbexport"): tracks by file name, his playlists, and streaming-only tracks.
+  function rbRec() { var m = null; state.items.forEach(function (i) { if (i.id === '__rbexport') m = i; }); return m; }
+  var STREAM_RE = /^(file:\/\/localhost\/)?(spotify|tidal|soundcloud|beatport|beatsource|apple-?music|deezer):/i;
+  function parseRBXml(text) {
+    var doc = new DOMParser().parseFromString(text, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length || !doc.getElementsByTagName('DJ_PLAYLISTS').length) throw new Error('That isn’t a Rekordbox collection file.');
+    var coll = doc.getElementsByTagName('COLLECTION')[0]; if (!coll) throw new Error('No collection in that file.');
+    var tracks = {}, streaming = [], idTo = {};
+    [].forEach.call(coll.getElementsByTagName('TRACK'), function (t) {
+      var g = function (a) { return t.getAttribute(a) || ''; }, loc = g('Location'), m = loc.match(STREAM_RE);
+      if (m) { idTo[g('TrackID')] = '~' + streaming.length; streaming.push({ a: g('Artist'), t: g('Name'), s: m[2].toLowerCase() }); return; }
+      var p = loc.replace(/^file:\/\/localhost/, ''); try { p = decodeURIComponent(p); } catch (e) {}
+      if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
+      var name = p.slice(Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\')) + 1).toLowerCase(); if (!name) return;
+      idTo[g('TrackID')] = name;
+      tracks[name] = [g('Tonality'), parseFloat(g('AverageBpm')) || 0, parseInt(g('PlayCount'), 10) || 0, g('Artist'), g('Name'), p, g('Genre')];
+    });
+    var playlists = [];
+    var pls = doc.getElementsByTagName('PLAYLISTS')[0];
+    if (pls) [].forEach.call(pls.getElementsByTagName('NODE'), function (n) {
+      if (n.getAttribute('Type') !== '1') return;
+      var t = []; [].forEach.call(n.children, function (c) { if (c.tagName === 'TRACK' && idTo[c.getAttribute('Key')]) t.push(idTo[c.getAttribute('Key')]); });
+      if (t.length) playlists.push({ n: n.getAttribute('Name'), t: t });
+    });
+    if (!Object.keys(tracks).length && !streaming.length) throw new Error('That collection file has no tracks.');
+    return { tracks: tracks, playlists: playlists, streaming: streaming };
+  }
+  function takeRBFile(file, statusEl) {
+    if (!file) return;
+    statusEl.textContent = 'Reading ' + file.name + '…';
+    file.text().then(function (text) {
+      var r = parseRBXml(text);
+      var rec = rbRec() || { id: '__rbexport', kind: 'rbexport', deleted: true, q: '(Rekordbox collection)', added: Date.now() };
+      rec.tracks = r.tracks; rec.playlists = r.playlists; rec.streaming = r.streaming;
+      rec.at = new Date(file.lastModified || Date.now()).toISOString().replace(/\.\d+Z$/, 'Z'); rec.file = file.name; rec.by = 'app';
+      commit(rec);
+      setPrefs({ rbNagAt: Date.now() });
+      var keys = 0; Object.keys(r.tracks).forEach(function (k) { if (r.tracks[k][0]) keys++; });
+      statusEl.textContent = 'Got it: ' + Object.keys(r.tracks).length + ' tracks (' + keys + ' with a key), ' + r.playlists.length + ' playlists. Your computer fills in your library within 20 minutes.';
+      Home.render();
+    }).catch(function (e) { statusEl.textContent = e.message || 'Couldn’t read that file.'; });
+  }
+  function rbDropZone() {
+    var wrap = el('div');
+    var ol = el('ol', 'steps-num');
+    ['Open Rekordbox on your computer.', 'Click File → Export Collection in xml format.', 'Save it anywhere (Documents is fine), then drag the file here, or tap here to pick it.'].forEach(function (s) { ol.appendChild(el('li', null, s)); });
+    wrap.appendChild(ol);
+    var zone = el('label', 'drop-xml'), inp = el('input'); inp.type = 'file'; inp.accept = '.xml,text/xml,application/xml';
+    zone.appendChild(el('b', null, 'Drop your collection file here'));
+    var st = el('span', 'hint', 'or tap to choose it · if it’s saved in Documents, your computer also finds it on its own');
+    zone.appendChild(st); zone.appendChild(inp);
+    inp.addEventListener('change', function () { takeRBFile(inp.files[0], st); });
+    zone.addEventListener('dragover', function (e) { e.preventDefault(); zone.classList.add('over'); });
+    zone.addEventListener('dragleave', function () { zone.classList.remove('over'); });
+    zone.addEventListener('drop', function (e) { e.preventDefault(); zone.classList.remove('over'); takeRBFile(e.dataTransfer.files[0], st); });
+    wrap.appendChild(zone);
+    return wrap;
+  }
+  function rbStale() { var r = rbRec(); return !r || Date.now() - Date.parse(r.at) > 30 * 864e5; }
+  // Streaming tracks he plays from (Spotify, TIDAL…) can't go on a USB stick: the ones in his playlists can be
+  // added to To get, where they're looked up like any other track.
+  function streamingInPlaylists() {
+    var r = rbRec(); if (!r || !r.streaming) return { all: [], inPl: [] };
+    var used = {}; (r.playlists || []).forEach(function (p) { p.t.forEach(function (x) { if (x.charAt(0) === '~') used[x] = (used[x] || []).concat([p.n]); }); });
+    var all = r.streaming.map(function (s, n) { return { a: s.a, t: s.t, s: s.s, pl: used['~' + n] || [] }; });
+    return { all: all, inPl: all.filter(function (x) { return x.pl.length; }) };
+  }
+  function addStreaming(list) {
+    var have = {}; libTracks().forEach(function (t) { have[Core.crateKey(libName(t))] = 1; });
+    var n = 0;
+    list.forEach(function (x) {
+      var q = (x.a ? x.a + ' - ' : '') + x.t;
+      if (!x.t || have[Core.crateKey(q)] || findByQuery(q)) return;
+      commit({ id: newId(), q: q, status: 'get', found: 'queued', from: 'Rekordbox (streaming only)', added: Date.now() }); n++;
+    });
+    processQueued();
+    return n;
+  }
+  function renderDJCard() {
+    var box = $('home-dj'); box.textContent = '';
+    var P = prefs(), dj = P.dj || 'rekordbox', L = libRec(), r = rbRec();
+    if (dj === 'none') { box.hidden = true; return; }
+    box.hidden = false;
+    var btn = function (cls, text, fn) { var b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+    if (dj !== 'rekordbox') {
+      box.appendChild(el('h3', null, 'Your ' + DJ_NAMES[dj] + ' library'));
+      var src = ((L && L.sources) || []).filter(function (s) { return s.name === dj; })[0];
+      box.appendChild(el('p', 'hint', src ? 'Read automatically: ' + src.tracks + ' tracks, updated ' + mirAgo(Date.parse(src.at)) + '. Keys, BPM and play counts come from it; nothing to do.'
+        : dj === 'engine' || dj === 'djay' ? DJ_NAMES[dj] + '’s library isn’t read yet. Clean Crate works out keys itself and reads BPM and key from your files’ tags.'
+        : 'Waiting for your computer to find ' + DJ_NAMES[dj] + '’s library (it looks in the usual place).'));
+      return;
+    }
+    box.appendChild(el('h3', null, 'Your Rekordbox collection'));
+    if (!r) {
+      box.appendChild(el('p', 'hint', 'Rekordbox keeps your keys and play counts to itself. One export a month shares them with Clean Crate: sets get keys, and your weekly dig leans toward what you actually play.'));
+      box.appendChild(rbDropZone());
+      return;
+    }
+    var nT = Object.keys(r.tracks || {}).length;
+    box.appendChild(el('p', 'hint', 'Exported ' + mirAgo(Date.parse(r.at)) + ': ' + nT + ' tracks, ' + (r.playlists || []).length + ' playlists' + (rbStale() ? '. Time for a fresh export.' : '.')));
+    var upd = el('div'); upd.hidden = !rbStale(); upd.appendChild(rbDropZone());
+    if (!rbStale()) box.appendChild(btn('linkish', 'Update it', function () { upd.hidden = !upd.hidden; }));
+    box.appendChild(upd);
+    // streaming-only tracks
+    var s = streamingInPlaylists(), SVC = { 'apple-music': 'Apple Music', applemusic: 'Apple Music', spotify: 'Spotify', tidal: 'TIDAL', soundcloud: 'SoundCloud', beatport: 'Beatport', beatsource: 'Beatsource', deezer: 'Deezer' };
+    if (s.all.length) {
+      var sw = el('div', 'fix');
+      sw.appendChild(el('b', null, s.all.length + ' streaming-only track' + (s.all.length === 1 ? '' : 's') + ' in Rekordbox'));
+      var svcs = {}; s.all.forEach(function (x) { svcs[SVC[x.s] || x.s] = 1; });
+      sw.appendChild(el('span', null, 'From ' + Object.keys(svcs).join(' and ') + '. They play only with internet and can\u2019t go on a USB stick.' + (s.inPl.length ? ' ' + s.inPl.length + ' of them are in your playlists.' : '')));
+      var row = el('div', 'row'), msg = el('span', 'hint');
+      if (s.inPl.length) row.appendChild(btn('secondary', 'Get the ' + s.inPl.length + ' from my playlists', function () { var n = addStreaming(s.inPl); msg.textContent = n ? n + ' added to To get.' : 'They’re all in your crate or folders already.'; }));
+      row.appendChild(btn('ghost', 'Get all ' + s.all.length, function () { var n = addStreaming(s.all); msg.textContent = n ? n + ' added to To get.' : 'They’re all in your crate or folders already.'; }));
+      sw.appendChild(row); sw.appendChild(msg); box.appendChild(sw);
+    }
+    // files Rekordbox plays from outside the DJ folders
+    var strays = (L && L.strays) || [];
+    if (strays.length) {
+      var fw = el('div', 'fix');
+      fw.appendChild(el('b', null, strays.length + ' track' + (strays.length === 1 ? '' : 's') + ' outside your DJ folders'));
+      fw.appendChild(el('span', null, 'Rekordbox plays them from places like your Desktop, so Clean Crate can’t check, back up or match them. Copying puts a quality-checked copy in your DJ folder (low-quality ones in the low-quality folder). The originals stay put, so Rekordbox keeps every cue.'));
+      var det = el('details'); det.appendChild(el('summary', null, 'See them'));
+      var ul = el('ul', 'lib-list'); strays.slice(0, 400).forEach(function (p) { ul.appendChild(el('li', null, p.split('/').slice(-2).join(' / '))); }); det.appendChild(ul); fw.appendChild(det);
+      var r2 = el('div', 'row');
+      if ((P.strayCopyAt || 0) > libSeen() - 6e4 && P.strayCopyAt) r2.appendChild(el('span', 'hint', 'Copying while your computer is on…'));
+      else r2.appendChild(btn('secondary', 'Copy them into my DJ folder', function () { setPrefs({ strayCopyAt: Date.now() }); renderDJCard(); }));
+      fw.appendChild(r2); box.appendChild(fw);
+    }
   }
 
   /* =========================================================== pairing a computer */
@@ -2370,7 +2528,7 @@
       var pl = L.played;
       box.appendChild(el('h3', null, 'What you’ve been playing'));
       if (!pl || !pl.artists || !pl.artists.length) {
-        box.appendChild(el('p', 'hint', (prefs().dj || 'rekordbox') === 'rekordbox'
+        box.appendChild(el('p', 'hint', rbRec() || ((L && L.sources) || []).length ? 'Your computer is reading your play counts; they show here within 20 minutes.' : (prefs().dj || 'rekordbox') === 'rekordbox'
           ? 'Export your collection from Rekordbox now and then (File → Export Collection in xml format, save it in Documents). Clean Crate reads your play counts from it and leans your weekly dig toward what you actually play.'
           : 'Play counts come from a Rekordbox collection export. Other DJ software isn’t read yet.'));
         return;
@@ -2397,7 +2555,7 @@
     function render() {
       renderBadgeH();
       if ($('view-home').hidden) return;
-      renderStart(); renderHealth(); renderNeeds(); renderTiles(); renderPlayed(); renderNew();
+      renderStart(); renderHealth(); renderDJCard(); renderNeeds(); renderTiles(); renderPlayed(); renderNew();
     }
     setInterval(function () { renderBadgeH(); if (!$('view-home').hidden && !document.hidden && !$('view-home').contains(document.activeElement)) render(); }, 5000);
     return { render: render, show: function () { Weekly.refresh(); render(); } };
@@ -2408,9 +2566,9 @@
     var cur = null; // the set being edited (a crate record, kind 'set')
     function allSets() { return state.items.filter(function (i) { return i.kind === 'set' && !i.removed; }).sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); }); }
     function trackOf(r) { var hit = null; libTracks().forEach(function (t) { if (t.r === r) hit = t; }); return hit; }
-    function rows() { return (cur.tracks || []).map(function (x) { var t = trackOf(x.r); return t ? Object.assign({ gone: false }, t) : { r: x.r, a: '', t: x.q, gone: true, b: x.b, k: x.k }; }); }
+    function rows() { return (cur.tracks || []).map(function (x) { var t = x.r && trackOf(x.r); return t ? Object.assign({ gone: false }, t) : { r: x.r || '', p: x.p, a: '', t: x.q, gone: true, stream: x.s, b: x.b, k: x.k }; }); }
     function save() { cur.q = '(set) ' + (cur.name || 'Set'); commit(cur); }
-    function store(list) { cur.tracks = list.map(function (t) { return { r: t.r, q: libName(t), b: t.b || 0, k: t.k || '' }; }); save(); renderEdit(); }
+    function store(list) { cur.tracks = list.map(function (t) { var o = { r: t.r, q: libName(t), b: t.b || 0, k: t.k || '' }; if (t.stream) o.s = t.stream; if (t.p) o.p = t.p; return o; }); save(); renderEdit(); }
     function djName() { return DJ_NAMES[prefs().dj || 'rekordbox'] || 'your DJ software'; }
     function statusText(s) {
       if (!s.exportReq) return '';
@@ -2427,6 +2585,7 @@
       var box = $('sets-list'); box.textContent = '';
       var list = allSets();
       if (!libTracks().length) box.appendChild(el('p', 'hint', 'Sets need your computer connected, so Clean Crate knows what’s in your DJ folder. Set it up from Home.'));
+      renderRB();
       if (!list.length) { box.appendChild(el('p', 'empty', 'No sets yet.')); return; }
       var ul = el('ul', 'lib-list'); ul.style.maxHeight = 'none';
       list.forEach(function (s) {
@@ -2435,6 +2594,29 @@
         li.appendChild(t);
         var b = el('button', 'ghost', 'Open'); b.type = 'button'; b.addEventListener('click', function () { open(s); }); li.appendChild(b);
         ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    }
+    // His Rekordbox playlists (from the collection export): open one as a set to reorder, fix and send back.
+    function renderRB() {
+      var box = $('sets-rb'); box.textContent = '';
+      var r = rbRec(); if (!r || !(r.playlists || []).length) return;
+      box.appendChild(el('h3', 'sec-h', 'Your Rekordbox playlists'));
+      var ul = el('ul', 'lib-list'); ul.style.maxHeight = 'none';
+      r.playlists.forEach(function (pl) {
+        var li = el('li'), t = el('span'); t.appendChild(el('b', null, pl.n)); t.appendChild(el('span', 'hint', ' · ' + pl.t.length + ' tracks')); li.appendChild(t);
+        var b = el('button', 'ghost', 'Open as a set'); b.type = 'button';
+        b.addEventListener('click', function () {
+          var byName = {}; libTracks().forEach(function (x) { byName[x.r.slice(x.r.lastIndexOf('/') + 1).toLowerCase()] = x; });
+          var tracks = pl.t.map(function (k) {
+            if (k.charAt(0) === '~') { var st = (r.streaming || [])[+k.slice(1)] || {}; return { r: '', q: (st.a ? st.a + ' - ' : '') + st.t, s: st.s || 1 }; }
+            var lt = byName[k]; if (lt) return { r: lt.r, q: libName(lt), b: lt.b || 0, k: lt.k || '' };
+            var rt = (r.tracks || {})[k] || []; return { r: '', p: rt[5] || '', q: (rt[3] ? rt[3] + ' - ' : '') + (rt[4] || k), b: rt[1] || 0, k: rt[0] || '' };
+          });
+          var s = { id: 's' + newId().slice(1), kind: 'set', deleted: true, name: pl.n, tracks: tracks, from: 'rekordbox', added: Date.now() };
+          commit(s); open(s);
+        });
+        li.appendChild(b); ul.appendChild(li);
       });
       box.appendChild(ul);
     }
@@ -2455,9 +2637,9 @@
         if (n > 0) { var d = el('span', 'link ' + linkClass(r[n - 1], t)); d.title = 'Mix from the track before: ' + ({ ok: 'smooth', meh: 'workable', bad: 'a jump in key or tempo' })[linkClass(r[n - 1], t)]; line.appendChild(d); }
         line.appendChild(document.createTextNode(libName(t)));
         name.appendChild(line);
-        var meta = el('span', 'bk', (t.b ? Math.round(t.b * 10) / 10 + ' BPM' : '—') + ' · ' + (camStr(camelot(t.k)) || '?'));
+        var meta = el('span', 'bk', (t.b ? Math.round(t.b * 10) / 10 + ' BPM' : '—') + ' · ' + (t.e ? '≈' : '') + (camStr(camelot(t.k)) || '?'));
         if (t.g === 'low') { meta.appendChild(el('span', 'tag tag-warn', 'low quality')); low++; }
-        if (t.gone) meta.appendChild(el('span', 'tag tag-bad', 'not in your folders'));
+        if (t.gone) meta.appendChild(el('span', 'tag tag-bad', t.stream ? 'streaming only' : t.p ? 'outside your DJ folders' : 'not in your folders'));
         name.appendChild(meta);
         li.appendChild(name);
         var mv = el('span', 'mv');

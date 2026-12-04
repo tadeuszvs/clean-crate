@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"math"
 	"strconv"
 	"sync"
 	"testing"
@@ -713,7 +714,12 @@ func TestLibraryIndexAndSets(t *testing.T) {
 	os.MkdirAll(dataDir, 0o755)
 	cfg = Config{Assets: assets, Bad: bad}
 	tagsCache = nil
-	rec := buildLibrary(nil)
+	p0 := map[string]map[string]any{}
+	rb := rbExportPatch(nil, p0)
+	if rb == nil || p0["__rbexport"] == nil {
+		t.Fatal("collection export not picked up")
+	}
+	rec := buildLibrary(nil, rb)
 	tr := rec["tracks"].([]libEntry)
 	if len(tr) != 3 {
 		t.Fatalf("tracks %d", len(tr))
@@ -735,14 +741,27 @@ func TestLibraryIndexAndSets(t *testing.T) {
 	if pl["span"] != "all time" || pl["artists"].([]map[string]any)[0]["a"] != "Oppidan" {
 		t.Fatalf("played %v", pl)
 	}
-	// a second export later: only plays since the first count
-	time.Sleep(1100 * time.Millisecond)
+	// a month later he exports again: only plays since then count as "lately"
 	exp(4)
-	os.Chtimes(filepath.Join(docs, "collection.xml"), time.Now(), time.Now().Add(time.Hour))
-	rec = buildLibrary(nil)
+	later := time.Now().Add(30 * 24 * time.Hour)
+	os.Chtimes(filepath.Join(docs, "collection.xml"), later, later)
+	p0 = map[string]map[string]any{}
+	rb["id"] = "__rbexport"
+	rb2 := rbExportPatch([]map[string]any{rb}, p0)
+	if p0["__rbexport"] == nil {
+		t.Fatal("newer export not picked up")
+	}
+	rec = buildLibrary(nil, rb2)
 	pl = rec["played"].(map[string]any)
-	if pl["span"] != "since your last export" || len(pl["tracks"].([]map[string]any)) != 1 || pl["tracks"].([]map[string]any)[0]["n"] != 1 {
+	if pl["span"] != "in the last 30 days" || len(pl["tracks"].([]map[string]any)) != 1 || pl["tracks"].([]map[string]any)[0]["n"] != 1 {
 		t.Fatalf("deltas %v", pl)
+	}
+	// the same file again: nothing new
+	p0 = map[string]map[string]any{}
+	rb2["id"] = "__rbexport"
+	rbExportPatch([]map[string]any{rb2}, p0)
+	if p0["__rbexport"] != nil {
+		t.Fatal("re-read an unchanged export")
 	}
 	// the index goes into the crate, and only again when it changes
 	patches := map[string]map[string]any{}
@@ -801,5 +820,120 @@ func TestLibraryIndexAndSets(t *testing.T) {
 	items[0]["exported"] = float64(5)
 	if setsPending(items) {
 		t.Fatal("still pending")
+	}
+}
+
+func TestDJSourcesKeysStrays(t *testing.T) {
+	root := t.TempDir()
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	// Rekordbox collection: a local file, a streaming track, a playlist with both
+	x := `<?xml version="1.0" encoding="UTF-8"?><DJ_PLAYLISTS Version="1.0.0"><PRODUCT Name="rekordbox"/><COLLECTION Entries="3">` +
+		`<TRACK TrackID="1" Name="Tune" Artist="A" AverageBpm="133.00" Tonality="Ebm" PlayCount="2" Genre="UK Garage" Location="file://localhost/C:/Users/x/OneDrive/Desktop/A%20-%20Tune.mp3"/>` +
+		`<TRACK TrackID="2" Name="Stream" Artist="B" AverageBpm="0" Tonality="" PlayCount="5" Location="file://localhost/spotify:track:abc"/>` +
+		`<TRACK TrackID="3" Name="NOISE" Artist="" AverageBpm="0" PlayCount="9" Location="file://localhost/C:/Users/x/Music/rekordbox/Sampler/NOISE.wav"/>` +
+		`</COLLECTION><PLAYLISTS><NODE Type="0" Name="ROOT" Count="2"><NODE Name="FUNRUN 10/16" Type="1" KeyType="0" Entries="2"><TRACK Key="1"/><TRACK Key="2"/></NODE>` +
+		`<NODE Name="Empty" Type="1" KeyType="0" Entries="0"/></NODE></PLAYLISTS></DJ_PLAYLISTS>`
+	rec, err := parseRBCollection(strings.NewReader(x))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec["streaming"].([]any)) != 1 || len(rec["playlists"].([]any)) != 1 {
+		t.Fatalf("rec %v", rec)
+	}
+	pl := rec["playlists"].([]any)[0].(map[string]any)
+	if pl["n"] != "FUNRUN 10/16" || len(pl["t"].([]any)) != 2 || pl["t"].([]any)[1] != "~0" {
+		t.Fatalf("playlist %v", pl)
+	}
+	tr := rec["tracks"].(map[string]any)["a - tune.mp3"].([]any)
+	if tr[0] != "Ebm" || tr[5] != "C:/Users/x/OneDrive/Desktop/A - Tune.mp3" || tr[6] != "UK Garage" {
+		t.Fatalf("track %v", tr)
+	}
+	var back map[string]any
+	jsonRoundTrip(rec, &back)
+	summ := playedSummary(rbRecordTracks(back), nil, 0, "rekordbox")
+	if summ["artists"].([]map[string]any)[0]["a"] != "A" {
+		t.Fatalf("sampler counted as played: %v", summ)
+	}
+
+	// Traktor
+	nml := filepath.Join(root, "collection.nml")
+	os.WriteFile(nml, []byte(`<NML VERSION="19"><COLLECTION ENTRIES="2"><ENTRY TITLE="Raw" ARTIST="MPH"><LOCATION DIR="/:Music/:" FILE="MPH - Raw.mp3" VOLUME="C:"/><INFO PLAYCOUNT="7" KEY="9m"/><TEMPO BPM="134.000000"/><MUSICAL_KEY VALUE="21"/></ENTRY>`+
+		`<ENTRY TITLE="Two" ARTIST="X"><LOCATION FILE="X - Two.flac"/><INFO PLAYCOUNT="1"/><TEMPO BPM="138"/><MUSICAL_KEY VALUE="9"/></ENTRY></COLLECTION></NML>`), 0o644)
+	tk, err := readTraktor(nml)
+	if err != nil || tk["mph - raw.mp3"].P != 7 || tk["mph - raw.mp3"].B != 134 || tk["mph - raw.mp3"].K != "9m" || tk["x - two.flac"].K != "A" {
+		t.Fatalf("traktor %v %v", tk, err)
+	}
+	// VirtualDJ
+	vdj := filepath.Join(root, "database.xml")
+	os.WriteFile(vdj, []byte(`<VirtualDJ_Database Version="2023"><Song FilePath="C:\Music\Efan - Rip.mp3" FileSize="1"><Tags Author="Efan" Title="Rip" Bpm="0.4444444" Key="Am"/><Infos PlayCount="4"/></Song></VirtualDJ_Database>`), 0o644)
+	vd, err := readVirtualDJ(vdj)
+	if err != nil || vd["efan - rip.mp3"].P != 4 || int(vd["efan - rip.mp3"].B+0.5) != 135 || vd["efan - rip.mp3"].K != "Am" {
+		t.Fatalf("vdj %v %v", vd, err)
+	}
+	// Serato history: two sessions, the same file twice
+	sess := filepath.Join(root, "sessions")
+	os.MkdirAll(sess, 0o755)
+	field := func(id uint32, s string) []byte {
+		var b bytes.Buffer
+		u := utf16.Encode([]rune(s))
+		binary.Write(&b, binary.BigEndian, id)
+		binary.Write(&b, binary.BigEndian, uint32(2*len(u)))
+		binary.Write(&b, binary.BigEndian, u)
+		return b.Bytes()
+	}
+	entry := func(path string) []byte {
+		adat := append(field(6, "Title"), field(2, path)...)
+		return seratoTag("oent", seratoTag("adat", adat))
+	}
+	os.WriteFile(filepath.Join(sess, "1.session"), append(seratoTag("vrsn", utf16be("2.0/Serato Scratch LIVE Review")), entry("C:/Music/MPH - Raw.mp3")...), 0o644)
+	os.WriteFile(filepath.Join(sess, "2.session"), append(entry("C:/Music/MPH - Raw.mp3"), entry("C:/Music/X - Two.flac")...), 0o644)
+	t.Setenv("CC_SERATO_SESSIONS", sess)
+	sp, _ := seratoPlays()
+	if sp["mph - raw.mp3"].P != 2 || sp["x - two.flac"].P != 1 {
+		t.Fatalf("serato %v", sp)
+	}
+
+	// key detection: an A minor chord progression gives A minor (or its relative, C major); silence gives nothing
+	const sr = 22050
+	sig := make([]float64, sr*30)
+	notes := [][]float64{{220, 261.63, 329.63}, {174.61, 220, 261.63}, {196, 246.94, 293.66}, {220, 261.63, 329.63}}
+	for i := range sig {
+		ch := notes[(i/(sr*2))%len(notes)]
+		for _, f := range ch {
+			sig[i] += 0.2 * math.Sin(2*math.Pi*f*float64(i)/sr)
+		}
+	}
+	if k := keyFromSamples(sig, sr); k != "8A" && k != "8B" {
+		t.Fatalf("key %q", k)
+	}
+	if k := keyFromSamples(make([]float64, sr*30), sr); k != "" {
+		t.Fatalf("silence gave %q", k)
+	}
+
+	// stray files: a track Rekordbox has outside the DJ folder gets copied in on approval
+	assets := filepath.Join(root, "A")
+	os.MkdirAll(filepath.Join(assets, "UKG"), 0o755)
+	cfg = Config{Assets: assets, Bad: filepath.Join(root, "B")}
+	outside := filepath.Join(root, "Desktop", "Old - Gem.mp3")
+	os.MkdirAll(filepath.Dir(outside), 0o755)
+	gen(t, outside, "-f", "lavfi", "-i", "anoisesrc=d=3:c=pink", "-b:a", "320k")
+	rb := map[string]any{"id": "__rbexport", "tracks": map[string]any{"old - gem.mp3": []any{"", 0.0, 0.0, "Old", "Gem", filepath.ToSlash(outside), "UKG"}}}
+	if st := strayFiles(rb, map[string]bool{}); len(st) != 1 {
+		t.Fatalf("strays %v", st)
+	}
+	straySync = true
+	items := []map[string]any{{"id": "__prefs", "prefs": map[string]any{"strayCopyAt": float64(10)}}}
+	strayCopies(items, rb)
+	_, e1 := os.Stat(filepath.Join(assets, "UKG", "Old - Gem.mp3"))
+	_, e2 := os.Stat(filepath.Join(root, "B", "Imported BADQUALITY", "Old - Gem.mp3"))
+	if e1 != nil && e2 != nil {
+		t.Fatal("stray not copied")
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatal("original moved")
+	}
+	if st := strayFiles(rb, map[string]bool{"old - gem.mp3": true}); len(st) != 0 {
+		t.Fatal("copied file still listed")
 	}
 }

@@ -309,7 +309,9 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 	}
 	have := map[string]bool{}
 	for _, i := range items {
-		have[str(i["id"])] = true
+		if i["undone"] == nil {
+			have[str(i["id"])] = true // undone in the app: approving again makes it again
+		}
 	}
 	now := time.Now().UnixMilli()
 	// approved sections become ordinary crate records (once per approval)
@@ -320,7 +322,7 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 			if have[id] {
 				continue
 			}
-			p := map[string]any{"__create": true, "q": str(m["q"]), "status": "get", "found": "queued", "from": "library check (" + str(m["from"]) + ")", "updatedAt": now}
+			p := map[string]any{"__create": true, "q": str(m["q"]), "status": "get", "found": "queued", "from": "library check (" + str(m["from"]) + ")", "updatedAt": now, "deleted": false, "undone": nil}
 			if u := str(m["url"]); u != "" {
 				p["soundcloud"] = u
 			}
@@ -347,7 +349,7 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 				continue // not on Apple Music: stays in the report
 			}
 			patches[id] = map[string]any{"__create": true, "q": str(m["q"]), "status": "got", "from": "library check (your files)",
-				"libraryFile": str(m["file"]), "save": map[string]any{"apple": u}, "updatedAt": now}
+				"libraryFile": str(m["file"]), "save": map[string]any{"apple": u}, "updatedAt": now, "deleted": false, "undone": nil}
 		}
 		if !pending {
 			done["add"] = approve["add"]
@@ -366,7 +368,7 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 			// hidden record: the song is in Apple Music; undo the SoundCloud like
 			patches[id] = map[string]any{"__create": true, "q": str(m["q"]), "status": "got", "deleted": true, "cleanedAt": now,
 				"from": "library check (duplicate)", "saved": map[string]any{"apple": now, "appleNote": "already in Apple Music library"},
-				"unlike": true, "unlikeUrl": str(m["url"]), "updatedAt": now}
+				"unlike": true, "unlikeUrl": str(m["url"]), "updatedAt": now, "undone": nil}
 		}
 		done["unlike"] = approve["unlike"]
 	}
