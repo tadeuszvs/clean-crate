@@ -176,6 +176,7 @@ func TestNotices(t *testing.T) {
 func TestTodo(t *testing.T) {
 	root := t.TempDir()
 	cfg = Config{Assets: root}
+	appleCache = map[string]string{normText("B - Like Me"): ""}
 	os.MkdirAll(filepath.Join(root, "_Clean Crate"), 0o755)
 	os.WriteFile(filepath.Join(root, "_Clean Crate", "playlists.json"), []byte(`{"apple":{"UKG":["Done - Already"]}}`), 0o644)
 	items := []map[string]any{
@@ -495,5 +496,44 @@ func TestUpgradesNotSaved(t *testing.T) {
 	}
 	if _, ok := got["sc1|apple_add"]; !ok {
 		t.Fatal("normal save dropped")
+	}
+}
+
+func TestAppleFirstNoDoubleSave(t *testing.T) {
+	dataDir = t.TempDir()
+	cfg = Config{Assets: t.TempDir()}
+	os.MkdirAll(filepath.Join(cfg.Assets, "_Clean Crate"), 0o755)
+	appleCache = nil
+	saveJSON(filepath.Join(cfg.Assets, "_Clean Crate", "apple-urls.json"), map[string]string{
+		normText("Deadmau5 - Pomegranate"):                 "https://music.apple.com/us/song/9",
+		normText("Nobody - Only On SC"):                    "",
+		normText("Sewerslvt / Cynthoni - Ecifircas (VIP)"): "",
+	})
+	items := []map[string]any{
+		{"id": "ub1", "q": "Sewerslvt - Ecifircas", "saved": map[string]any{"apple": 1.0}},
+		{"id": "sc2", "q": "Sewerslvt / Cynthoni - Ecifircas", "status": "get", "save": map[string]any{"sc": "https://soundcloud.com/s/e"}},
+		{"id": "sc3", "q": "Sewerslvt / Cynthoni - Ecifircas (VIP)", "status": "get", "save": map[string]any{"sc": "https://soundcloud.com/s/v"}},
+		{"id": "sc4", "q": "Deadmau5 - Pomegranate", "status": "get", "save": map[string]any{"sc": "https://soundcloud.com/d/p"}},
+		{"id": "sc5", "q": "Nobody - Only On SC", "status": "get", "save": map[string]any{"sc": "https://soundcloud.com/n/o"}},
+		{"id": "sc6", "q": "Sewerslvt - Ecifircas", "status": "get", "save": map[string]any{"sc": "https://soundcloud.com/s/e2"}, "saved": map[string]any{"sc": 2.0}},
+	}
+	got := map[string]bool{}
+	for _, x := range buildTodo(items) {
+		got[x.ID+"|"+x.Type] = true
+	}
+	if got["sc2|sc_like"] || got["sc6|sc_like"] {
+		t.Fatal("liked on SoundCloud a song already in Apple Music")
+	}
+	if !got["sc3|sc_like"] {
+		t.Fatal("a different version (VIP) should still be saved")
+	}
+	if got["sc4|sc_like"] || !got["sc4|apple_add"] {
+		t.Fatal("song on Apple Music should go to Apple, not SoundCloud")
+	}
+	if !got["sc5|sc_like"] {
+		t.Fatal("song not on Apple Music should be liked")
+	}
+	if !got["sc6|sc_unlike"] {
+		t.Fatal("SoundCloud like of a song already in Apple Music should be undone")
 	}
 }

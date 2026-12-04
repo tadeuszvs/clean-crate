@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -75,6 +76,19 @@ func buildTodo(items []map[string]any) []todo {
 	inPlaylists, createdPlaylists := loadPlaylists()
 	now := time.Now().UnixMilli()
 	week := int64(7 * 24 * time.Hour / time.Millisecond)
+	appleSongs := map[string]bool{} // songs already in his Apple Music library, by song key (any record)
+	for _, i := range items {
+		if str(i["kind"]) == "" && (set(sub(i, "saved")["apple"]) || str(i["from"]) == "apple music playlist") {
+			appleSongs[songKey(i)] = true
+		}
+	}
+	appleFirst := true
+	if o, ok := P["order"].([]any); ok && len(o) > 0 && str(o[0]) != "apple" {
+		appleFirst = false
+	}
+	if k, ok := P["keep"].(map[string]any); ok && k["apple"] == false {
+		appleFirst = false
+	}
 	for _, i := range items {
 		id, q := str(i["id"]), str(i["q"])
 		del := i["deleted"] == true
@@ -105,6 +119,9 @@ func buildTodo(items []map[string]any) []todo {
 		// never add them to Apple Music, SoundCloud likes or playlists (Dec 3: he didn't want that)
 		scanFound := strings.HasPrefix(id, "up") || strings.HasPrefix(id, "ub")
 		if scanFound {
+			if i["unlike"] == true && (set(saved["apple"]) || appleSongs[songKey(i)]) && str(i["unlikeUrl"]) != "" {
+				out = append(out, todo{Type: "sc_unlike", ID: id, Track: q, URL: str(i["unlikeUrl"])})
+			}
 			if cart != nil && !del {
 				switch str(cart["status"]) {
 				case "queued":
@@ -125,11 +142,35 @@ func buildTodo(items []map[string]any) []todo {
 				out = append(out, todo{Type: "apple_search", ID: id, Track: q, Note: "find on Apple Music; else like the artist's own SoundCloud upload"})
 			}
 		}
+		// a SoundCloud like only when the exact song isn't on Apple Music (Apple first) and isn't already
+		// in his Apple library under another record
+		scLike := func(u string) {
+			if appleFirst {
+				if appleSongs[songKey(i)] {
+					return
+				}
+				au, known := appleLookupURL(q)
+				if !known {
+					return // still checking Apple Music: decide next round
+				}
+				if au != "" {
+					out = append(out, todo{Type: "apple_add", ID: id, Track: q, URL: au})
+					return
+				}
+			}
+			out = append(out, todo{Type: "sc_like", ID: id, Track: q, URL: u})
+		}
 		if set(save["sc"]) && !set(save["apple"]) && !set(saved["apple"]) && !set(saved["sc"]) {
-			out = append(out, todo{Type: "sc_like", ID: id, Track: q, URL: str(save["sc"])})
+			scLike(str(save["sc"]))
 		}
 		if str(i["pushTo"]) == "soundcloud" && !set(i["pushedAt"]) && !set(save["apple"]) {
-			out = append(out, todo{Type: "sc_like", ID: id, Track: q, URL: str(i["pushUrl"])})
+			scLike(str(i["pushUrl"]))
+		}
+		// liked on SoundCloud but the same song is in his Apple library under another record: unlike it
+		if appleFirst && set(saved["sc"]) && !set(saved["apple"]) && appleSongs[songKey(i)] && i["unlike"] != true {
+			if u := str(save["sc"]); u != "" {
+				out = append(out, todo{Type: "sc_unlike", ID: id, Track: q, URL: u})
+			}
 		}
 		if i["unlike"] == true && appleDone {
 			out = append(out, todo{Type: "sc_unlike", ID: id, Track: q, URL: str(i["unlikeUrl"])})
@@ -317,4 +358,17 @@ func songURL(i map[string]any, on string) string {
 		}
 	}
 	return ""
+}
+
+// songKey: the same song across records — first artist + title without feat./prod. tails, version words kept.
+func songKey(i map[string]any) string {
+	t := itemTitle(i)
+	t = regexp.MustCompile(`(?i)[\(\[]\s*(feat|ft|prod|with)\b[^\)\]]*[\)\]]`).ReplaceAllString(t, " ")
+	t = regexp.MustCompile(`(?i)\b(feat|ft|prod)\b.*$`).ReplaceAllString(t, " ")
+	a := strings.Fields(normText(strings.Split(regexp.MustCompile(`(?i),|&| x | / |feat\.?|ft\.?`).Split(itemArtist(i), 2)[0], " ")[0]))
+	first := ""
+	if len(a) > 0 {
+		first = a[0]
+	}
+	return first + "|" + normText(t)
 }
