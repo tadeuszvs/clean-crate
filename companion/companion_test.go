@@ -1053,3 +1053,18 @@ func TestApplePlays(t *testing.T) {
 		t.Fatalf("plays patch: %v", p)
 	}
 }
+
+func TestGatekeeperReversedTitle(t *testing.T) {
+	root := t.TempDir()
+	cfg.Assets = filepath.Join(root, "A")
+	os.MkdirAll(filepath.Join(cfg.Assets, "_Clean Crate"), 0o755)
+	dataDir = filepath.Join(root, "data")
+	os.MkdirAll(dataDir, 0o755)
+	saveSnap("apple", []libSong{{T: "Faneto", A: "Chief Keef"}})
+	items := []map[string]any{{"id": "fk", "q": "Faneto - Chief Keef", "artist": "Faneto", "title": "Chief Keef", "from": "soundcloud like", "genre": "Rap", "soundcloud": "https://soundcloud.com/chiefkeef/faneto-chief-keef"}}
+	for _, x := range buildTodo(items) {
+		if x.ID == "fk" {
+			t.Fatalf("reversed title got through: %+v", x)
+		}
+	}
+}

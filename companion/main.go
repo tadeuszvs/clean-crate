@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.41"
+const version = "companion-1.42"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`

@@ -90,6 +90,7 @@ func buildTodo(items []map[string]any) []todo {
 		appleFirst = false
 	}
 	inPreferred := preferredIndex(items, appleSongs, appleFirst)
+	undoneAdds := undoneAddSet() // songs he had taken back out of a Clean Crate playlist: never added again
 	for _, i := range items {
 		id, q := str(i["id"]), str(i["q"])
 		del := i["deleted"] == true
@@ -123,7 +124,8 @@ func buildTodo(items []map[string]any) []todo {
 		}
 		// THE GATEKEEPER (Dec 4): a song already in his preferred library is never added, liked or
 		// playlisted anywhere else. It can still be found for a high-quality download (below).
-		inPref := inPreferred(songKey(i))
+		// SoundCloud uploads are often titled "Song - Artist": check the other way round too (Faneto, Dec 4)
+		inPref := inPreferred(songKey(i)) || inPreferred(keyOf(itemTitle(i), itemArtist(i)))
 		appleDone := set(saved["apple"]) || str(i["from"]) == "apple music playlist"
 		// library saves (the app already applied his settings when it set save.apple / save.sc / unlike)
 		if set(save["apple"]) && !set(saved["apple"]) && !inPref {
@@ -200,7 +202,7 @@ func buildTodo(items []map[string]any) []todo {
 			} else if (set(saved["sc"]) || str(i["from"]) == "soundcloud like") && !inPref {
 				on = "sc" // never a SoundCloud playlist for a song that lives in his Apple Music library
 			}
-			if pl := playlistFor(i); on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] {
+			if pl := playlistFor(i); on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] && !undoneAdds[on+"|"+normText(q)] {
 				u := songURL(i, on)
 				if u == "" && on == "apple" {
 					u, _ = appleLookupURL(q) // looked up in the background; listed once found

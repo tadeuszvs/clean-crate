@@ -81,12 +81,17 @@ func undoResult(typ, id, on, list, track, reason string, ok bool) bool {
 		noteOurRemoval("sc", track)
 		// the crate records his mistaken like created ("from soundcloud like") go too
 		key := songKey(map[string]any{"q": track})
+		parts := strings.SplitN(track, " - ", 2)
+		rev := key
+		if len(parts) == 2 {
+			rev = keyOf(parts[1], parts[0])
+		}
 		mu.Lock()
 		items := currentItems
 		mu.Unlock()
 		fns := map[string]func(map[string]any){}
 		for _, i := range items {
-			if str(i["from"]) == "soundcloud like" && songKey(i) == key && i["deleted"] != true && str(i["status"]) != "got" {
+			if str(i["from"]) == "soundcloud like" && (songKey(i) == key || songKey(i) == rev) && i["deleted"] != true && str(i["status"]) != "got" {
 				fns[str(i["id"])] = func(i map[string]any) {
 					i["deleted"], i["removedWhy"] = true, "liked on SoundCloud by Clean Crate by mistake (undone Dec 4)"
 				}
@@ -127,4 +132,16 @@ func recordPlaylistRemove(on, list, track string) {
 	if !cfg.DryRun {
 		saveJSON(p, pj)
 	}
+}
+
+func undoneAddSet() map[string]bool {
+	out := map[string]bool{}
+	var u undoList
+	if cfg.Assets == "" || loadJSON(filepath.Join(cfg.Assets, "_Clean Crate", "undo.json"), &u) != nil {
+		return out
+	}
+	for _, x := range u.PlaylistRemove {
+		out[x.On+"|"+normText(x.Track)] = true
+	}
+	return out
 }
