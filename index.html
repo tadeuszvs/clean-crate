@@ -4092,18 +4092,19 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
   var djEditing = false;
   function renderDJLists() {
     var box = $('home-djlists'); if (!box) return; box.textContent = '';
-    var D = prefs().djLists || {}, m = mirrorRec() || {}, lists = (m.lists || []).slice();
+    var own = function (n) { return /^clean crate/i.test(String(n)); };
+    var D = prefs().djLists || {}, m = mirrorRec() || {}, lists = (m.lists || []).filter(function (n) { return !own(n); });
     box.appendChild(el('h3', null, 'Your DJ playlists'));
     if (D.picked && !djEditing) {
-      var names = (D.apple || []).slice(); if (D.scLikes !== false) names.push('SoundCloud likes');
+      var names = (D.apple || []).filter(function (n) { return !own(n); }); if (D.scLikes !== false) names.push('SoundCloud likes');
       box.appendChild(el('p', 'hint', (names.length ? names.join(', ') : 'Nothing ticked yet') + '. Only songs in these (and in your DJ software’s playlists) go in your crate. The rest of your library is left alone.'));
       var e = el('button', 'linkish', 'Change'); e.type = 'button'; e.addEventListener('click', function () { djEditing = true; renderDJLists(); }); box.appendChild(e);
       box.appendChild(readNowBtn());
       return;
     }
-    box.appendChild(el('p', 'hint', 'Tick the playlists that hold the music you DJ. Only those songs go in your crate, so music you just listen to never ends up in it. Songs in your DJ software’s playlists always count.'));
+    box.appendChild(el('p', 'hint', 'Tick the playlists that hold the music you DJ (Clean Crate’s own genre playlists aren’t listed: the app fills those itself). Only those songs go in your crate, so music you just listen to never ends up in it. Songs in your DJ software’s playlists always count.'));
     var picked = {}; (D.apple || []).forEach(function (n) { picked[n] = 1; });
-    (D.apple || []).forEach(function (n) { if (lists.indexOf(n) < 0) lists.push(n); });
+    (D.apple || []).forEach(function (n) { if (!own(n) && lists.indexOf(n) < 0) lists.push(n); });
     if (lists.length) {
       box.appendChild(el('p', 'sound-label', 'Apple Music playlists'));
       var chips = el('div', 'chips-pick');

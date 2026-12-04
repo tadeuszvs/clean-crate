@@ -211,6 +211,9 @@ async function run() {
     const data = await r.json();
     if (selfUpdate(data)) return;
     const { todo = [] } = data;
+    // keep the computer from sleeping while there's work waiting (reads wait for him to step away; a
+    // sleeping laptop would never do them). The screen can still turn off. Released when the list is empty.
+    try { if (todo.length) chrome.power.requestKeepAwake('system'); else chrome.power.releaseKeepAwake(); } catch (e) {}
     const { tries = {}, made = {}, waitPl = {} } = await chrome.storage.local.get(['tries', 'made', 'waitPl']);
     const now = Date.now(), blocked = new Set();
     let n = 0, deferWin = false;

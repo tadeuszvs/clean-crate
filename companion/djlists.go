@@ -39,7 +39,8 @@ func djPrefs(items []map[string]any) djChoice {
 		c.SCLikes = d["scLikes"] != false
 		if a, ok := d["apple"].([]any); ok {
 			for _, x := range a {
-				if n := str(x); n != "" {
+				// Clean Crate's own playlists are filled by the app: never a source for the crate
+				if n := str(x); n != "" && !strings.HasPrefix(strings.ToLower(n), "clean crate") {
 					c.Apple = append(c.Apple, n)
 				}
 			}
