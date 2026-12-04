@@ -473,32 +473,6 @@ func TestScanNoDuplicateUpgrades(t *testing.T) {
 	}
 }
 
-func TestUpgradesNotSaved(t *testing.T) {
-	dataDir = t.TempDir()
-	cfg = Config{Assets: t.TempDir()}
-	items := []map[string]any{
-		{"id": "ubx1", "q": "FISHER - Stop It", "status": "get", "from": "upgrade", "save": map[string]any{"apple": "https://music.apple.com/us/song/1"}},
-		{"id": "upx2", "q": "A - B", "status": "get", "from": "upgrade", "save": map[string]any{"sc": "https://soundcloud.com/a/b"}, "cart": map[string]any{"status": "queued", "url": "https://x.bandcamp.com/track/b", "store": "Bandcamp"}},
-		{"id": "sc1", "q": "C - D", "status": "get", "from": "soundcloud like", "save": map[string]any{"apple": "https://music.apple.com/us/song/2"}},
-	}
-	got := map[string]string{}
-	for _, x := range buildTodo(items) {
-		got[x.ID+"|"+x.Type] = x.URL
-	}
-	if _, bad := got["ubx1|apple_add"]; bad {
-		t.Fatal("upgrade added to Apple Music")
-	}
-	if _, bad := got["upx2|sc_like"]; bad {
-		t.Fatal("upgrade liked on SoundCloud")
-	}
-	if _, ok := got["upx2|cart_add"]; !ok {
-		t.Fatal("upgrade cart dropped")
-	}
-	if _, ok := got["sc1|apple_add"]; !ok {
-		t.Fatal("normal save dropped")
-	}
-}
-
 func TestAppleFirstNoDoubleSave(t *testing.T) {
 	dataDir = t.TempDir()
 	cfg = Config{Assets: t.TempDir()}

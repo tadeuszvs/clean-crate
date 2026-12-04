@@ -115,23 +115,6 @@ func buildTodo(items []map[string]any) []todo {
 		if kind != "" || (del && i["cleanedAt"] == nil) {
 			continue
 		}
-		// songs the library scan found in his folders ("up…"/"ub…" records) are only upgrades to buy:
-		// never add them to Apple Music, SoundCloud likes or playlists (Dec 3: he didn't want that)
-		scanFound := strings.HasPrefix(id, "up") || strings.HasPrefix(id, "ub")
-		if scanFound {
-			if i["unlike"] == true && (set(saved["apple"]) || appleSongs[songKey(i)]) && str(i["unlikeUrl"]) != "" {
-				out = append(out, todo{Type: "sc_unlike", ID: id, Track: q, URL: str(i["unlikeUrl"])})
-			}
-			if cart != nil && !del {
-				switch str(cart["status"]) {
-				case "queued":
-					out = append(out, todo{Type: "cart_add", ID: id, Track: q, URL: str(cart["url"]), Store: str(cart["store"])})
-				case "added", "paid":
-					out = append(out, todo{Type: "collect", ID: id, Track: q, Store: str(cart["store"])})
-				}
-			}
-			continue
-		}
 		appleDone := set(saved["apple"]) || str(i["from"]) == "apple music playlist"
 		// library saves (the app already applied his settings when it set save.apple / save.sc / unlike)
 		if set(save["apple"]) && !set(saved["apple"]) {
