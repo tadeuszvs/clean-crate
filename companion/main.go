@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.40"
+const version = "companion-1.41"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -362,6 +362,7 @@ func tick(force bool) bool {
 	libraryPatch(items, patches, len(queue) > 0)
 	rb := currentRB(items, patches)
 	streamingPatch(items, rb, patches)
+	playsPatches(items, rb, patches)
 	strayCopies(items, rb)
 	if p := noticesPatch(items); p != nil {
 		patches["__notices"] = p

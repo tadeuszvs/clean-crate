@@ -189,7 +189,7 @@
      a song on Apple Music lives there and is NOT in his SoundCloud likes. Settings ride along in the crate
      as a hidden record (kind 'prefs') so the phone, the laptop and the hourly job all see them. */
   var PREFS_ID = '__prefs';
-  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null, dj: 'rekordbox', lowQuality: 'separate', mirror: { apple: true, sc: true } };
+  var DEFAULT_PREFS = { keep: { apple: true, sc: true }, order: ['apple', 'sc'], oneCopy: true, playlists: true, privatePlaylists: true, cleanupApprovedAt: null, dj: 'rekordbox', lowQuality: 'separate', mirror: { apple: true, sc: true }, budget: 100 };
   function prefsItem() { for (var k = 0; k < state.items.length; k++) if (state.items[k].id === PREFS_ID) return state.items[k]; return null; }
   function prefs() {
     var p = (prefsItem() || {}).prefs || {}, d = JSON.parse(JSON.stringify(DEFAULT_PREFS));
@@ -1207,7 +1207,9 @@
   function pickOrder(a, b) {
     var top = ((prefs().sound || {}).artists || []).map(function (x) { return String(x).toLowerCase(); });
     var sc = function (i) { var n = 0; if (isUpgrade(i)) n += 100; if (i.djList) n += 20; var a = String(i.artist || i.q || '').toLowerCase(); top.forEach(function (t) { if (t && a.indexOf(t) >= 0) n += 10; }); return n; };
-    var d = sc(b) - sc(a); if (d) return d;
+    var pl = function (i) { var p = i.plays || {}; return (p.apple || 0) + (p.rb || 0); };
+    var d = pl(b) - pl(a); if (d) return d;   // most played first (Apple Music + Rekordbox)
+    d = sc(b) - sc(a); if (d) return d;
     var pa = (buyOption(a) || {}).priceValue, pb = (buyOption(b) || {}).priceValue;
     return (pa == null ? 99 : pa) - (pb == null ? 99 : pb);
   }
@@ -1244,6 +1246,7 @@
         box.appendChild(go);
       }
     }
+    if (budget && !state.items.some(function (i) { return i.plays && i.plays.apple; })) box.appendChild(el('p', 'hint', 'Picks are sorted by how often you play each song. To count your Apple Music plays too: in the Apple Music app on your computer, choose File → Library → Export Library… and save it to Downloads. Do it again whenever you like; Clean Crate reads the newest one.'));
     if (freeN) box.appendChild(el('p', 'hint', freeN + ' free download' + (freeN === 1 ? ' is' : 's are') + ' being collected on their own.'));
     var row = el('div', 'sound-row'), inp = el('input'); inp.type = 'number'; inp.min = 0; inp.step = 5; inp.placeholder = 'Monthly budget, e.g. 20'; inp.value = budget || ''; inp.setAttribute('aria-label', 'Monthly budget');
     var sv = el('button', 'ghost', budget ? 'Change budget' : 'Set budget'); sv.type = 'button';

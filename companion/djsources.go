@@ -146,10 +146,13 @@ func rbRecordTracks(rec map[string]any) map[string]rbExpTrack {
 		out[name] = e
 	}
 	// streaming tracks count as played too (most of what he plays can be Apple Music streams)
+	// (Dec 4) but only the ones in his Rekordbox playlists: streams added to the collection on the fly
+	// (an audience request in a live set) aren't his repertoire
 	st, _ := rec["streaming"].([]any)
-	for _, v := range st {
+	inPl := rbPlaylistsOf(rec)
+	for n, v := range st {
 		m, _ := v.(map[string]any)
-		if m == nil || str(m["t"]) == "" {
+		if m == nil || str(m["t"]) == "" || len(inPl["~"+itoa(n)]) == 0 {
 			continue
 		}
 		out["~"+normText(str(m["a"]))+"|"+normText(str(m["t"]))] = rbExpTrack{A: str(m["a"]), T: str(m["t"]), P: int(num(m["p"])), D: str(m["d"])}

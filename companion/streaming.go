@@ -64,6 +64,26 @@ func streamingPatch(items []map[string]any, rb map[string]any, patches map[strin
 	for _, i := range items {
 		ids[str(i["id"])] = true
 	}
+	// streaming upgrades made before Dec 4 for streams that aren't in any playlist go back out
+	// (never one already downloaded)
+	inList := map[string]bool{}
+	for n, v := range st {
+		m, _ := v.(map[string]any)
+		if m == nil || len(inPl["~"+itoa(n)]) == 0 {
+			continue
+		}
+		q := str(m["t"])
+		if a := str(m["a"]); a != "" {
+			q = a + " - " + q
+		}
+		inList[mirrorID("ss", normText(q))] = true
+	}
+	for _, i := range items {
+		id := str(i["id"])
+		if str(i["streaming"]) != "" && strings.HasPrefix(id, "ss") && !inList[id] && i["deleted"] != true && str(i["status"]) != "got" {
+			patches[id] = map[string]any{"deleted": true, "removedWhy": "a stream in your Rekordbox collection but in none of your playlists (not your repertoire)", "updatedAt": time.Now().UnixMilli()}
+		}
+	}
 	type cand struct {
 		id string
 		p  map[string]any
@@ -89,6 +109,9 @@ func streamingPatch(items []map[string]any, rb map[string]any, patches map[strin
 			svc = str(m["s"])
 		}
 		pl := inPl["~"+itoa(n)]
+		if len(pl) == 0 {
+			continue // a stream that's only in the collection (an audience request): not his repertoire
+		}
 		p := map[string]any{"__create": true, "q": q, "status": "get", "found": "queued", "from": "upgrade",
 			"have": "streaming only (" + svc + ")", "streaming": svc, "updatedAt": now, "added": now}
 		if len(pl) > 0 {

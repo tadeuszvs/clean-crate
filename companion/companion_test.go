@@ -1030,3 +1030,26 @@ func TestDJListsAndGatekeeper(t *testing.T) {
 		t.Fatalf("cross-reference: %s", b)
 	}
 }
+
+func TestApplePlays(t *testing.T) {
+	root := t.TempDir()
+	cfg.Downloads = root
+	cfg.Assets = ""
+	x := `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple Computer//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>Major Version</key><integer>1</integer><key>Application Version</key><string>1.0</string>
+<key>Tracks</key><dict>
+<key>1</key><dict><key>Track ID</key><integer>1</integer><key>Name</key><string>Warlord</string><key>Artist</key><string>MPH</string><key>Play Count</key><integer>42</integer></dict>
+<key>2</key><dict><key>Track ID</key><integer>2</integer><key>Name</key><string>Tom &amp; Jerry</string><key>Artist</key><string>Efan</string></dict>
+</dict></dict></plist>`
+	os.WriteFile(filepath.Join(root, "Library.xml"), []byte(x), 0o644)
+	m, _ := applePlays()
+	if m[keyOf("MPH", "Warlord")] != 42 || len(m) != 1 {
+		t.Fatalf("apple plays: %v", m)
+	}
+	p := map[string]map[string]any{}
+	playsPatches([]map[string]any{{"id": "x", "q": "MPH - Warlord"}}, nil, p)
+	if pl, _ := p["x"]["plays"].(map[string]any); pl["apple"] != 42 {
+		t.Fatalf("plays patch: %v", p)
+	}
+}
