@@ -71,7 +71,9 @@ function openWindow(url) {
 }
 
 // ---------------------------------------------------------------- free downloads
-const GATE = /(hypeddit\.com|toneden\.io|backstaged\.io|droploud\.net|fanlink\.to|feature\.fm|gate\.fm|smarturl\.it|lnk\.to|ffm\.to|linktr\.ee|show\.co)/i;
+const GATE = /(hypeddit\.com|toneden\.io|backstaged\.io|droploud\.net|feature\.fm|gate\.fm|bigbassdl|unlock\.|pumpyoursound\.com\/f)/i;
+// Smart links only point to stores and streaming services: not a free download at all.
+const SMART = /(^|\/\/|\.)(ffm\.to|smarturl\.it|fanlink\.to|lnk\.to|linktr\.ee|show\.co|found\.ee|song\.link|odesli\.co|distrokid\.com|hypeurl\.co|orcd\.co|ditto\.fm|onerpm\.link)\//i;
 function directUrl(u) {
   try {
     const url = new URL(u);
@@ -111,6 +113,7 @@ function waitUrl(tabId, re, ms) {
 }
 async function freeDownload(t, ref) {
   const since = Date.now() - 1000;
+  if (SMART.test(t.url)) return { ok: false, reason: 'not_free' };
   if (GATE.test(t.url)) return { ok: false, reason: 'gate' };
   const direct = directUrl(t.url);
   if (direct) { const f = await startDownload(direct, since); return f ? { ok: true, file: f } : { ok: false, reason: 'download failed' }; }
@@ -119,6 +122,7 @@ async function freeDownload(t, ref) {
     tabId = await openTab(t.url); ref.tabId = tabId;
     await new Promise((r) => setTimeout(r, 2500));
     const tab = await chrome.tabs.get(tabId);
+    if (SMART.test(tab.url || '')) return { ok: false, reason: 'not_free' };
     if (GATE.test(tab.url || '')) return { ok: false, reason: 'gate' };
     if (/bandcamp\.com/.test(tab.url || '')) {
       const r1 = await inTab(tabId, ccBandcampFree, [t]);

@@ -18,8 +18,12 @@
     return (src + ',' + mix).split(/,|&| x | and | feat\.? | ft\.? |\//i).map(nTok).filter(function (a) { return a.length >= 3; })
       .some(function (a) { return w.indexOf(a) >= 0 || a.indexOf(w) >= 0; });
   }
+  // Smart links (ffm.to, smarturl.it, fanlink.to…) only point to stores and streaming services: never a free file.
+  var SMART_LINK = /(^|\.)(ffm\.to|smarturl\.it|fanlink\.to|lnk\.to|linktr\.ee|show\.co|found\.ee|song\.link|odesli\.co|distrokid\.com|hypeurl\.co|orcd\.co|ditto\.fm|onerpm\.link)$/i;
+  function smartLink(url) { try { return SMART_LINK.test(new URL(url).hostname.replace(/^www\./, '')); } catch (e) { return false; } }
   function officialFree(i) {
     var b = i.best; if (!b || !b.free || !b.url) return false;
+    if (smartLink(b.url)) return false;
     if (!(b.match === 'exact' || b.match === 'same song')) return false;
     return officialUrl(b.url, i);
   }

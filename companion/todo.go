@@ -175,7 +175,8 @@ func buildTodo(items []map[string]any) []todo {
 		// free downloads that need his logins
 		if b := sub(i, "best"); b != nil && !del && str(i["status"]) != "got" && b["free"] == true && i["freeOk"] == true &&
 			i["needsYou"] == nil && str(i["note"]) == "" && str(sub(i, "cloud")["result"]) != "filed" &&
-			now-int64(num(i["freeDownloadedAt"])) > 24*3600*1000 { // downloaded: give the companion a day to file it
+			now-int64(num(i["freeDownloadedAt"])) > 24*3600*1000 && // downloaded: give the companion a day to file it
+			!smartLinkRe.MatchString(str(b["url"])) { // a smart link only points to stores: not a free file
 			out = append(out, todo{Type: "free_download", ID: id, Track: q, URL: str(b["url"])})
 		}
 		// genre playlists: on the platform where the song lives
@@ -375,3 +376,5 @@ func fullTodo(items []map[string]any) []todo {
 	}
 	return t
 }
+
+var smartLinkRe = regexp.MustCompile(`(?i)(^|//|\.)(ffm\.to|smarturl\.it|fanlink\.to|lnk\.to|linktr\.ee|show\.co|found\.ee|song\.link|odesli\.co|distrokid\.com|hypeurl\.co|orcd\.co|ditto\.fm|onerpm\.link)/`)
