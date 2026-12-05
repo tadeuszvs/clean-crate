@@ -268,11 +268,30 @@ func buildMirror(items []map[string]any) map[string]any {
 			get = append(get, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "from": "SoundCloud likes", "url": s.U})
 		}
 	}
+	// "Add to Apple Music" (Dec 4): only files he actually plays from (in his DJ software's playlists),
+	// only songs Apple Music has (checked through the public iTunes search), and nothing that's already in
+	// his library under a slightly different name (same title counts as already there).
+	djFiles := map[string]bool{}
+	if rb := currentRB(items, nil); rb != nil {
+		inPl := rbPlaylistsOf(rb)
+		tr, _ := rb["tracks"].(map[string]any)
+		for name, v := range tr {
+			if len(inPl[name]) == 0 {
+				continue
+			}
+			if arr, ok := v.([]any); ok && len(arr) > 5 {
+				djFiles[strings.ToLower(filepath.Base(strings.ReplaceAll(str(arr[5]), "\\", "/")))] = true
+			}
+		}
+	}
 	for k, rel := range assets {
 		_, a := appleKeys[k]
 		_, s := scKeys[k]
-		if strings.HasPrefix(k, "|") && libTitles[k] { // no artist tag on the file: the title is enough
+		if libTitles[titleOnly(k)] { // same title already in a library: treat as there (no doubles)
 			a = true
+		}
+		if !djFiles[strings.ToLower(filepath.Base(strings.ReplaceAll(rel, "\\", "/")))] {
+			continue // not in any of his DJ playlists
 		}
 		if _, gone := removed[k]; gone {
 			continue // he took it out of his library himself: don't offer to put it back
@@ -280,6 +299,9 @@ func buildMirror(items []map[string]any) map[string]any {
 		if !a && !s && (useApple || useSC) {
 			parts := strings.SplitN(k, "|", 2)
 			base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+			if u, known := appleLookupURL(base); !known || u == "" {
+				continue // still being checked, or Apple Music doesn't have it: not offered
+			}
 			add = append(add, map[string]any{"q": base, "file": rel, "key": parts[0] + "|" + parts[1]})
 		}
 	}

@@ -541,7 +541,10 @@ func TestLibraryMirror(t *testing.T) {
 	appleCache = map[string]string{normText("Efan - Spark Up"): "https://music.apple.com/us/song/5"}
 	saveSnap("apple", []libSong{{T: "Warlord", A: "MPH"}, {T: "Only In Apple", A: "Someone"}, {T: "Prima", A: "dunne"}})
 	saveSnap("sc", []libSong{{T: "dunne - prima", A: "dunne", U: "https://soundcloud.com/dunne/prima"}, {T: "Liked Elsewhere", A: "Other", U: "https://soundcloud.com/o/l"}})
-	items := []map[string]any{{"id": "__prefs", "kind": "prefs", "prefs": map[string]any{}}}
+	items := []map[string]any{{"id": "__prefs", "kind": "prefs", "prefs": map[string]any{}},
+		// "Add to Apple Music" only offers files that are in his DJ software's playlists
+		{"id": "__rbexport", "kind": "rbexport", "v": 2.0, "tracks": map[string]any{"t1": []any{"", 0.0, 0.0, "Efan", "Spark Up", `C:\Music\UKG\Efan - Spark Up.mp3`}},
+			"playlists": []any{map[string]any{"n": "UKG", "t": []any{"t1"}}}}}
 	rep := buildMirror(items)
 	c := rep["counts"].(map[string]any)
 	if c["get"] != 2 || c["add"] != 1 || c["unlike"] != 1 {

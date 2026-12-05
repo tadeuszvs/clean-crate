@@ -326,7 +326,7 @@
   function mirrorRec() { var m = null; state.items.forEach(function (i) { if (i.id === '__mirror') m = i; }); return m; }
   var MIRROR_SECTIONS = [
     { key: 'get', title: 'In your libraries, not in your folders', act: 'Add to my crate to download', what: 'They go into To get, like any crate song.' },
-    { key: 'add', title: 'In your folders, not in any library', act: 'Add to Apple Music', what: 'Only the exact song and version; songs Apple Music doesn’t have stay listed.' },
+    { key: 'add', title: 'In your DJ playlists, not in Apple Music', act: 'Add to Apple Music', what: 'Files you play from your DJ software’s playlists that Apple Music has (exact song and version) and that aren’t in your library under another name.' },
     { key: 'unlike', auto: true, title: 'In Apple Music and liked on SoundCloud', act: 'Unlike on SoundCloud', what: 'Apple Music is your preferred library, so the SoundCloud like is the extra copy. These are unliked automatically right after a library read.' }
   ];
   function mirrorPending(m) {
