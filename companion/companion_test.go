@@ -183,6 +183,7 @@ func TestTodo(t *testing.T) {
 	appleCache = map[string]string{normText("B - Like Me"): ""}
 	os.MkdirAll(filepath.Join(root, "_Clean Crate"), 0o755)
 	os.WriteFile(filepath.Join(root, "_Clean Crate", "playlists.json"), []byte(`{"apple":{"UKG":["Done - Already"]}}`), 0o644)
+	os.WriteFile(filepath.Join(root, "_Clean Crate", "playlist-plan-approved.txt"), []byte("ok"), 0o644)
 	items := []map[string]any{
 		{"id": "__prefs", "kind": "prefs", "deleted": true, "prefs": map[string]any{"playlists": true}},
 		{"id": "a", "q": "A - Add Me", "save": map[string]any{"apple": "https://music.apple.com/us/song/1"}, "genre": "uk garage"},
@@ -1079,5 +1080,26 @@ func TestGatekeeperReversedTitle(t *testing.T) {
 		if x.ID == "fk" {
 			t.Fatalf("reversed title got through: %+v", x)
 		}
+	}
+}
+
+func TestGenreRules(t *testing.T) {
+	cfg = Config{Assets: t.TempDir()}
+	items := []map[string]any{
+		{"id": "__rbexport", "kind": "rbexport", "v": 2.0, "tracks": map[string]any{
+			"a.mp3": []any{"", 138.0, 1.0, "Efan", "Tune A", "C:/M/Rekordbox Assets/UKG/a.mp3", "Electronic"},
+			"b.mp3": []any{"", 140.0, 1.0, "Efan", "Tune B", "C:/M/Rekordbox Assets/UKG/b.mp3", "Electronic"},
+			"c.mp3": []any{"", 174.0, 1.0, "DON DARKOE", "Bassline Junkie (DON DARKOE banned remix)", "C:/M/Rekordbox Assets/Fast Dance/c.mp3", "Electronic"},
+		}},
+	}
+	g := newGenreCtx(items)
+	if p := g.playlistFor(map[string]any{"q": "Efan - Wrapup", "genre": "Electronic"}); p != "Clean Crate · UKG" {
+		t.Fatalf("artist rule: %q", p)
+	}
+	if p := g.playlistFor(map[string]any{"q": "DON DARKOE - Bassline Junkie (DON DARKOE banned remix)"}); p != "Clean Crate · DnB" {
+		t.Fatalf("bpm should beat the word bassline: %q", p)
+	}
+	if p := g.playlistFor(map[string]any{"q": "X - Y", "libraryFile": "House/x.mp3", "genre": "uk garage"}); p != "Clean Crate · House" {
+		t.Fatalf("his folder first: %q", p)
 	}
 }

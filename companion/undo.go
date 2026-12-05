@@ -59,7 +59,7 @@ func undoTodos() []todo {
 
 // undoResult handles the extension's answer for an undo to-do. Returns true when it was one.
 func undoResult(typ, id, on, list, track, reason string, ok bool) bool {
-	if !strings.HasPrefix(id, "undo:") {
+	if !strings.HasPrefix(id, "undo:") && !strings.HasPrefix(id, "mv:") {
 		return false
 	}
 	finished := ok || reason == "not_found" || reason == "not_liked" || reason == "not_in_playlist"

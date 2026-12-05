@@ -90,6 +90,9 @@ func buildTodo(items []map[string]any) []todo {
 		appleFirst = false
 	}
 	inPreferred := preferredIndex(items, appleSongs, appleFirst)
+	gctx := newGenreCtx(items)
+	plan := &plPlan{approved: playlistPlanApproved()}
+	defer plan.write()
 	undoneAdds := undoneAddSet() // songs he had taken back out of a Clean Crate playlist: never added again
 	for _, i := range items {
 		id, q := str(i["id"]), str(i["q"])
@@ -202,14 +205,33 @@ func buildTodo(items []map[string]any) []todo {
 			} else if (set(saved["sc"]) || str(i["from"]) == "soundcloud like") && !inPref {
 				on = "sc" // never a SoundCloud playlist for a song that lives in his Apple Music library
 			}
-			if pl := playlistFor(i); on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] && !undoneAdds[on+"|"+normText(q)] {
+			pl := gctx.playlistFor(i)
+			// already in a different Clean Crate playlist on that platform: a move (shown to him first)
+			if on != "" && pl != "" {
+				for full := range createdPlaylists {
+					parts := strings.SplitN(full, "|", 2)
+					if parts[0] != on || parts[1] == pl || !inPlaylists[full+"|"+normText(q)] {
+						continue
+					}
+					plan.moves = append(plan.moves, plMove{On: on, From: parts[1], To: pl, Track: q})
+					if plan.approved && on == "sc" {
+						if u := songURL(i, "sc"); u != "" {
+							out = append(out, todo{Type: "playlist_remove", ID: "mv:" + on + ":" + normText(parts[1]) + ":" + normText(q), Track: q, List: parts[1], On: on, URL: u})
+						}
+					}
+				}
+			}
+			if on != "" && pl != "" && !inPlaylists[on+"|"+pl+"|"+normText(q)] && !undoneAdds[on+"|"+normText(q)] {
 				u := songURL(i, on)
 				if u == "" && on == "apple" {
 					u, _ = appleLookupURL(q) // looked up in the background; listed once found
 				}
 				if u != "" {
-					out = append(out, todo{Type: "playlist_add", ID: id, Track: q, List: pl, On: on, URL: u,
-						Private: P["privatePlaylists"] != false, Exists: createdPlaylists[on+"|"+pl]})
+					plan.adds = append(plan.adds, plMove{On: on, To: pl, Track: q})
+					if plan.approved {
+						out = append(out, todo{Type: "playlist_add", ID: id, Track: q, List: pl, On: on, URL: u,
+							Private: P["privatePlaylists"] != false, Exists: createdPlaylists[on+"|"+pl]})
+					}
 				}
 			}
 		}
