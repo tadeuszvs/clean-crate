@@ -1933,6 +1933,8 @@
         render(); fillSettings();
       }).catch(function (e) { W.loaded = true; W.err = e; render(); });
     }
+    // the settings (SoundCloud profile, watched playlists) are needed on Home too: load them at start (Dec 4)
+    setTimeout(function () { api('auto').then(function (j) { if (!W.cfg) { W.cfg = j.config; W.status = W.status || j.status; } }).catch(function () {}); }, 1200);
     function fillSettings() {
       var c = W.cfg || {};
       if (document.activeElement !== $('wk-sc')) $('wk-sc').value = c.soundcloud || '';
@@ -2510,7 +2512,7 @@
             box.appendChild(btn('secondary', 'Get a code', function () { getPairCode(code, st); }));
             box.appendChild(code); box.appendChild(st);
           } },
-        { done: !!(cfgW && (cfgW.soundcloud || (cfgW.apple || []).length || (cfgW.scPlaylists || []).length)), title: 'Choose what feeds your crate', text: 'Your SoundCloud likes, the playlists you want watched, and artists to dig from.',
+        { done: !!((prefs().djLists || {}).picked || (cfgW && (cfgW.soundcloud || (cfgW.apple || []).length || (cfgW.scPlaylists || []).length)) || ((mirrorRec() || {}).sc || {}).read), title: 'Choose what feeds your crate', text: 'Your SoundCloud likes, the playlists you want watched, and artists to dig from.',
           build: function (box) { box.appendChild(btn('secondary', 'Choose', function () { show('weekly'); $('wk-settings').open = true; $('wk-settings').scrollIntoView({ behavior: 'smooth' }); })); } },
         { done: soundSet(), title: 'Tell Clean Crate your sound', text: 'Genres, your top 3 artists right now and your usual BPM. It leads your weekly dig.',
           build: function (box) { box.appendChild(btn('secondary', 'Fill it in', function () { soundEditing = true; renderSound(); $('home-sound').scrollIntoView({ behavior: 'smooth' }); })); } },

@@ -8,6 +8,7 @@ package main
 //   offline  - Chrome on the laptop hasn't checked in (asleep, Chrome closed, companion can't reach it)
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -65,6 +66,9 @@ func readReport(items []map[string]any) map[string]any {
 	case seen.IsZero() || time.Since(seen) > 4*time.Minute:
 		out["state"] = "offline"
 		out["say"] = "Clean Crate can’t reach Chrome on your laptop. Make sure the laptop is awake (lid open) and Chrome is open."
+	case st.State == "failed" && st.At.After(rn) && strings.Contains(st.Reason, "visible window"):
+		out["state"] = "waiting"
+		out["say"] = "Chrome paused the background read of " + what + ". It will finish in a window once you’ve been away from the laptop for 3 minutes."
 	case st.State == "failed" && st.At.After(rn):
 		out["state"] = "failed"
 		switch st.Reason {
@@ -80,7 +84,7 @@ func readReport(items []map[string]any) map[string]any {
 		out["say"] = "Reading " + what + " failed three times in a row, so Clean Crate paused it. Check that you’re signed in on the laptop, then tap Read my libraries now."
 	case st.State == "reading" && time.Since(st.At) < 8*time.Minute:
 		out["state"] = "reading"
-		out["say"] = "Reading " + what + "…"
+		out["say"] = "Reading " + what + " in the background…"
 	default:
 		out["state"] = "waiting"
 		out["say"] = "Ready. It starts once you’ve been away from the laptop for 3 minutes (no typing or mouse)."

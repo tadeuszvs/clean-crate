@@ -19,9 +19,9 @@ const plan = {
   playlist_add_apple: { wait: 2500, func: ccApplePlaylist, args: (t) => [t], window: true },
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
   playlist_remove_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [Object.assign({}, t, { remove: true })] },
-  library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 200e3 },
-  library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 200e3 },
-  library_playlist: { wait: 4000, func: ccReadApplePlaylist, args: () => [], window: true, timeout: 200e3 },
+  library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 600e3, bgFirst: true },
+  library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 600e3, bgFirst: true },
+  library_playlist: { wait: 4000, func: ccReadApplePlaylist, args: () => [], window: true, timeout: 600e3, bgFirst: true },
   free_download: { timeout: 240e3 },
 };
 function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : t.type === 'playlist_remove' ? 'playlist_remove_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }
@@ -174,7 +174,7 @@ async function doActionInner(t, ref) {
   if (!p || !t.url) return { ok: false, reason: 'unsupported' };
   let tabId = null;
   try {
-    tabId = await (p.window ? openWindow(pageFor(t)) : openTab(pageFor(t)));
+    tabId = await (p.window && !t.bg ? openWindow(pageFor(t)) : openTab(pageFor(t)));
     ref.tabId = tabId;
     await new Promise((r) => setTimeout(r, p.wait));
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: p.func, args: p.args(t) });
@@ -218,7 +218,7 @@ async function run() {
     // keep the computer from sleeping while there's work waiting (reads wait for him to step away; a
     // sleeping laptop would never do them). The screen can still turn off. Released when the list is empty.
     try { if (todo.length) chrome.power.requestKeepAwake('system'); else chrome.power.releaseKeepAwake(); } catch (e) {}
-    const { tries = {}, made = {}, waitPl = {} } = await chrome.storage.local.get(['tries', 'made', 'waitPl']);
+    const { tries = {}, made = {}, waitPl = {}, bgFail = {} } = await chrome.storage.local.get(['tries', 'made', 'waitPl', 'bgFail']);
     const now = Date.now(), blocked = new Set();
     let n = 0, deferWin = false;
     for (const t of todo) {
@@ -234,16 +234,22 @@ async function run() {
       }
       // Apple Music needs a visible window. Only open one while he's away from the computer (no keyboard or
       // mouse for 3 minutes) so it never jumps in front of what he's working on (Dec 3).
-      if ((planFor(t) || {}).window && (await idleState()) === 'active') { deferWin = true; continue; }
+      // Library reads try Clean Crate's minimized window first (nothing appears in front of him). If Chrome
+      // stalls the read there, the next try uses a visible window, only while he's away (Dec 4).
+      const pl = planFor(t) || {};
+      if (pl.bgFirst && !(bgFail[t.type] && now - bgFail[t.type] < 24 * 3600e3)) t.bg = true;
+      if (pl.window && !t.bg && (await idleState()) === 'active') { deferWin = true; continue; }
       if (/^library_/.test(t.type)) progress(t.type, 'reading', t.list || '');
       const res = await doAction(t);
+      if (t.bg && /incomplete|did not load|no songs/.test(res.reason || '')) { bgFail[t.type] = now; res.reason += ' (in the background; next try in a visible window while you’re away)'; }
+      if (t.bg && res.ok) delete bgFail[t.type];
       if (t.type === 'playlist_add') {
         const pk = t.on + '|' + t.playlist;
         if (res.created) made[pk] = now;
         if (res.reason === 'not_ready') waitPl[pk] = now; else delete waitPl[pk];
       }
       n++;
-      if (res.ok || (t.type !== 'playlist_add' && ['wrong_match', 'owned', 'not_found', 'free', 'gate', 'needs_email', 'not_free', 'no_download'].includes(res.reason)) || res.reason === 'not_ready') delete tries[key];
+      if (t.bg && !res.ok) { /* a stalled background read doesn't count as a strike */ } else if (res.ok || (t.type !== 'playlist_add' && ['wrong_match', 'owned', 'not_found', 'free', 'gate', 'needs_email', 'not_free', 'no_download'].includes(res.reason)) || res.reason === 'not_ready') delete tries[key];
       else tries[key] = { n: tr.n + 1, at: now };
       if (res.reason === 'signed_out') blocked.add(site);
       log.push({ at: now, v: chrome.runtime.getManifest().version, track: t.track, type: t.type, ok: !!res.ok, reason: res.reason || '' });
@@ -252,7 +258,7 @@ async function run() {
     if (deferWin && todo.some((t) => /^library_/.test(t.type))) progress('library', 'waiting', '');
     fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '__ext', type: 'heartbeat', ok: true, reason: JSON.stringify(log.slice(0, 10)) }) }).catch(() => {});
     const { history = [] } = await chrome.storage.local.get('history');
-    await chrome.storage.local.set({ tries, made, waitPl, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
+    await chrome.storage.local.set({ tries, made, waitPl, bgFail, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
   } catch (e) {
     await chrome.storage.local.set({ last: { at: Date.now(), error: /fetch/i.test(String(e)) ? 'The Clean Crate Companion isn’t running on this computer.' : String(e) } });
   } finally {

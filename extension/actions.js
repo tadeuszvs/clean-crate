@@ -278,7 +278,7 @@ async function ccReadAppleLibrary() {
   const t0 = Date.now();
   sc.scrollTop = 0;
   await sleep(600);
-  while (Date.now() - t0 < 170e3) {
+  while (Date.now() - t0 < 540e3) { // keeps going while new songs appear (Dec 4); 9-minute ceiling
     const before = seen.size;
     document.querySelectorAll('[data-testid="library-track"]').forEach((r) => {
       const g = (s) => ((r.querySelector('[data-testid="' + s + '"]') || {}).innerText || '').trim();
@@ -288,9 +288,10 @@ async function ccReadAppleLibrary() {
     const end = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
     still = seen.size === before ? still + 1 : 0;
     if (end && still > 4) break;
-    sc.scrollTop += 600;
+    if (!end && still > 40) break; // nothing new for a long while and not at the end: stalled
+    sc.scrollTop += Math.max(400, Math.floor(sc.clientHeight * 0.8));
     sc.dispatchEvent(new Event('scroll'));
-    await sleep(250);
+    await sleep(300);
   }
   const complete = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
   // his playlists, from the sidebar (names + pages), so he can tick his DJ playlists in the app
@@ -318,7 +319,7 @@ async function ccReadApplePlaylist() {
   let still = 0;
   const t0 = Date.now();
   sc.scrollTop = 0; await sleep(600);
-  while (Date.now() - t0 < 170e3) {
+  while (Date.now() - t0 < 540e3) {
     const before = seen.size;
     document.querySelectorAll(ROW).forEach((r) => {
       const t = txt(r, ['[data-testid="track-title"]', '.songs-list-row__song-name', '[data-testid="library-track__song"]']);
@@ -328,8 +329,9 @@ async function ccReadApplePlaylist() {
     const end = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
     still = seen.size === before ? still + 1 : 0;
     if (end && still > 4) break;
-    sc.scrollTop += 600; sc.dispatchEvent(new Event('scroll'));
-    await sleep(250);
+    if (!end && still > 40) break;
+    sc.scrollTop += Math.max(400, Math.floor(sc.clientHeight * 0.8)); sc.dispatchEvent(new Event('scroll'));
+    await sleep(300);
   }
   return { ok: seen.size > 0, reason: seen.size ? '' : 'no songs read', songs: [...seen.values()] };
 }
@@ -345,7 +347,7 @@ async function ccReadScLikes() {
   const seen = new Map();
   let still = 0;
   const t0 = Date.now();
-  while (Date.now() - t0 < 170e3 && still < 25) {
+  while (Date.now() - t0 < 540e3 && still < 25) {
     const before = seen.size;
     document.querySelectorAll('.badgeList__item, .soundList__item').forEach((li) => {
       // the track's title link: a link to /user/track that has text (the artwork link has none)
