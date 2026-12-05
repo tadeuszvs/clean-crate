@@ -216,6 +216,7 @@ async function longRead(tabId, p, t) {
     const [x] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (window.__ccRead ? { state: window.__ccRead.state, n: window.__ccProgress || 0, r: window.__ccRead.state === 'done' ? window.__ccRead.r : null } : null) });
     const v = x && x.result;
     if (!v) return { ok: false, reason: 'library read incomplete (the page reloaded)' };
+    if ((await control()).stop) return { ok: false, reason: 'stopped by you' };
     if (v.state !== 'done' && v.n && v.n !== lastN) { lastN = v.n; progress(t.type, 'reading', String(v.n)); }
     if (v.state === 'done') return v.r || { ok: false, reason: 'no result' };
   }
@@ -256,6 +257,7 @@ function selfUpdate(data) {
 let running = 0;
 function idleState() { return new Promise((r) => { try { chrome.idle.queryState(180, r); } catch (e) { r('idle'); } }); }
 // tell the companion (and so the app) where a library read stands, so he always knows (Dec 4)
+async function control() { try { return await fetch(API + '/control').then((r) => r.json()); } catch (e) { return {}; } }
 function progress(type, state, detail) {
   try { fetch(API + '/progress', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, state, detail }) }).catch(() => {}); } catch (e) {}
 }
@@ -295,6 +297,12 @@ async function run() {
       // mouse for 3 minutes) so it never jumps in front of what he's working on (Dec 3).
       // Library reads try Clean Crate's minimized window first (nothing appears in front of him). If Chrome
       // stalls the read there, the next try uses a visible window, only while he's away (Dec 4).
+      // a library read he asked for goes first: stop this batch and start over with the read (Dec 4)
+      if (!/^library_/.test(t.type) && n > 0) {
+        const c = await control();
+        if (c.readPending) { diag('pausing other work: a library read was requested'); deferWin = false; break; }
+      }
+      if (/^library_/.test(t.type)) { const c = await control(); if (c.stop) { diag('skip ' + t.type + ': stopped by you'); continue; } }
       const pl = planFor(t) || {};
       if (pl.bgFirst && !(bgFail[t.type] && now - bgFail[t.type] < 24 * 3600e3)) t.bg = true;
       if (pl.window && !t.bg && (await idleState()) === 'active') { deferWin = true; diag('wait ' + t.type + ': needs a window, you are active'); continue; }

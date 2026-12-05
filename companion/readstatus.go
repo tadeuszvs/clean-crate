@@ -109,7 +109,13 @@ func readReport(items []map[string]any) map[string]any {
 		out["say"] = out["say"].(string) + " Tap Read my libraries now to try again."
 	default:
 		out["state"] = "waiting"
-		out["say"] = "Queued. Starting in the background within a minute or two."
+		out["say"] = "Queued. Starting in a few seconds…"
+		diagMu.Lock()
+		last, at := diagLast, diagAt
+		diagMu.Unlock()
+		if time.Since(rn) > 45*time.Second && time.Since(at) < 2*time.Minute && !strings.Contains(last, "library_") {
+			out["say"] = "Queued. Clean Crate is finishing one other step first, then your read starts."
+		}
 	}
 	return out
 }

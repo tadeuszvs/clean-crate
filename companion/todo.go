@@ -437,8 +437,9 @@ func fullTodo(items []map[string]any) []todo {
 		}
 		rest = append(rest, x)
 	}
+	stopped := !readStopTime().IsZero() && time.Since(readStopTime()) < 15*time.Minute // he pressed Stop: no reads for a bit
 	needRead := func(which string) bool {
-		return snapDue(which) || (held > 0 && stale(which)) || snapTime(which).Before(readNow)
+		return !stopped && (snapDue(which) || (held > 0 && stale(which)) || snapTime(which).Before(readNow))
 	}
 	if needRead("apple") {
 		reads = append(reads, todo{Type: "library_apple", ID: "__library_apple", Track: "Apple Music library (read only)", On: "apple", URL: "https://music.apple.com/us/library/songs"})
@@ -469,7 +470,10 @@ func readNowAt(items []map[string]any) time.Time {
 			if ms := num(p["readNowAt"]); ms > 0 && ms < float64(time.Now().Add(time.Hour).UnixMilli()) {
 				t := time.UnixMilli(int64(ms))
 				if st := signalTime(); st.After(t) {
-					return st // a tap the quick check saw before the crate caught up
+					t = st // a tap the quick check saw before the crate caught up
+				}
+				if stop := readStopTime(); !stop.Before(t) || num(p["readStopAt"]) >= float64(t.UnixMilli()) {
+					return time.Time{} // he pressed Stop after tapping: nothing to read
 				}
 				return t
 			}

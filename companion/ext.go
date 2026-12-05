@@ -55,7 +55,7 @@ func fromExtension(r *http.Request) bool {
 
 func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	switch r.URL.Path {
-	case "/todo", "/result", "/progress", "/wait":
+	case "/todo", "/result", "/progress", "/wait", "/control":
 	default:
 		return false
 	}
@@ -76,6 +76,10 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	extMu.Lock()
 	extSeen = time.Now()
 	extMu.Unlock()
+	if r.URL.Path == "/control" {
+		json.NewEncoder(w).Encode(controlState())
+		return true
+	}
 	if r.URL.Path == "/wait" {
 		waitForWork(w, r)
 		return true

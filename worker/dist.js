@@ -1059,12 +1059,12 @@ async function sync(request, url, env, cors) {
     if (body.length > MAX_CRATE_BYTES) return json({ error: 'Crate is too large to sync' }, 413, cors);
     const base = request.headers.get('X-Clean-Crate-Base') || '';
     const meta = await kvJson(env, metaId, null);
-    const rn = /"readNowAt":(\d+)/.exec(body);
+    const rn = /"readNowAt":(\d+)/.exec(body), rs = /"readStopAt":(\d+)/.exec(body);
     if (base && meta && meta.savedAt === base) {
       if (!/^\s*\{\s*"items"\s*:\s*\[/.test(body)) return json({ error: 'Expected {items: [...]}' }, 400, cors);
       const savedAt = new Date().toISOString();
       await env.CRATE.put(id, body);
-      await env.CRATE.put(metaId, JSON.stringify({ savedAt, readNowAt: rn ? +rn[1] : (meta.readNowAt || 0) }));
+      await env.CRATE.put(metaId, JSON.stringify({ savedAt, readNowAt: rn ? +rn[1] : (meta.readNowAt || 0), readStopAt: rs ? +rs[1] : (meta.readStopAt || 0) }));
       return json({ ok: true, savedAt }, 200, { ...cors, 'X-Clean-Crate-Saved': savedAt });
     }
     if (base) return json({ error: 'changed since you fetched it', savedAt: meta ? meta.savedAt : '' }, 409, cors);
@@ -1076,7 +1076,7 @@ async function sync(request, url, env, cors) {
     const savedAt = new Date().toISOString();
     await env.CRATE.put(id, JSON.stringify({ items: [...byId.values()], savedAt }));
     const p = byId.get('__prefs');
-    await env.CRATE.put(metaId, JSON.stringify({ savedAt, readNowAt: (p && p.prefs && p.prefs.readNowAt) || (rn ? +rn[1] : 0) }));
+    await env.CRATE.put(metaId, JSON.stringify({ savedAt, readNowAt: (p && p.prefs && p.prefs.readNowAt) || (rn ? +rn[1] : 0), readStopAt: (p && p.prefs && p.prefs.readStopAt) || (rs ? +rs[1] : 0) }));
     return json({ ok: true, savedAt }, 200, { ...cors, 'X-Clean-Crate-Saved': savedAt });
   }
   return json({ error: 'Use GET or PUT' }, 405, cors);
@@ -1091,7 +1091,7 @@ async function signal(url, env, cors) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const id = 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
   const meta = await kvJson(env, 'meta:' + id.slice(6), null); // tiny record, no crate parsing
-  return json({ readNowAt: (meta && meta.readNowAt) || 0, savedAt: (meta && meta.savedAt) || '' }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  return json({ readNowAt: (meta && meta.readNowAt) || 0, readStopAt: (meta && meta.readStopAt) || 0, savedAt: (meta && meta.savedAt) || '' }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /* ---------------- pairing a computer: a short code instead of a long private link ---------------- */
@@ -1549,7 +1549,7 @@ async function kvPut(env, k, v) {
 }
 async function touchMeta(env, crateKey, doc) {
   const p = (doc && Array.isArray(doc.items) ? doc.items : []).find(i => i && i.id === '__prefs');
-  await env.CRATE.put('meta:' + crateKey.slice(6), JSON.stringify({ savedAt: new Date().toISOString(), readNowAt: (p && p.prefs && p.prefs.readNowAt) || 0 }));
+  await env.CRATE.put('meta:' + crateKey.slice(6), JSON.stringify({ savedAt: new Date().toISOString(), readNowAt: (p && p.prefs && p.prefs.readNowAt) || 0, readStopAt: (p && p.prefs && p.prefs.readStopAt) || 0 }));
 }
 
 /* ---------- Pacific time and week keys ---------- */

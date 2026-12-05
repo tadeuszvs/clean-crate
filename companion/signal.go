@@ -15,6 +15,7 @@ import (
 var (
 	sigMu      sync.Mutex
 	sigReadNow time.Time
+	sigStop    time.Time
 	sigWake    = make(chan struct{})
 )
 
@@ -27,10 +28,18 @@ func signalLoop() {
 	for {
 		if resp, err := cl.Get(u); err == nil {
 			var v struct {
-				ReadNowAt float64 `json:"readNowAt"`
+				ReadNowAt  float64 `json:"readNowAt"`
+				ReadStopAt float64 `json:"readStopAt"`
 			}
 			json.NewDecoder(resp.Body).Decode(&v)
 			resp.Body.Close()
+			if v.ReadStopAt > 0 {
+				sigMu.Lock()
+				if t := time.UnixMilli(int64(v.ReadStopAt)); t.After(sigStop) {
+					sigStop = t
+				}
+				sigMu.Unlock()
+			}
 			if v.ReadNowAt > 0 {
 				t := time.UnixMilli(int64(v.ReadNowAt))
 				sigMu.Lock()
@@ -68,4 +77,22 @@ func waitForWork(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"work": false})
 	case <-r.Context().Done():
 	}
+}
+
+func readStopTime() time.Time {
+	sigMu.Lock()
+	defer sigMu.Unlock()
+	return sigStop
+}
+
+// controlState: what the extension checks between steps — is a library read waiting (do it first), and
+// did he press Stop (end the read now)?
+func controlState() map[string]any {
+	mu.Lock()
+	items := currentItems
+	mu.Unlock()
+	rn := readNowAt(items)
+	pending := !rn.IsZero() && (snapTime("apple").Before(rn) || snapTime("sc").Before(rn))
+	st := readStopTime()
+	return map[string]any{"readPending": pending, "stop": !st.IsZero() && time.Since(st) < 15*time.Minute && rn.IsZero()}
 }
