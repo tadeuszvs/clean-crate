@@ -78,6 +78,44 @@ func djPlaylistTodos(items []map[string]any) []todo {
 	return out
 }
 
+// djReadLists: his ticked Apple playlists that a library read covers (the ones Clean Crate can open).
+func djReadLists(items []map[string]any) []string {
+	c := djPrefs(items)
+	if !c.Picked {
+		return nil
+	}
+	var snap libSnap
+	loadJSON(snapPath("apple"), &snap)
+	urls := map[string]bool{}
+	for _, l := range snap.Lists {
+		if l.U != "" {
+			urls[strings.ToLower(l.N)] = true
+		}
+	}
+	var out []string
+	for _, n := range c.Apple {
+		if urls[strings.ToLower(n)] {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// readDoneAt: when the whole read (Apple Music, SoundCloud likes and each DJ playlist) last finished:
+// the oldest of those reads. A tap counts as done once this is after it.
+func readDoneAt(items []map[string]any) time.Time {
+	t := snapTime("apple")
+	if s := snapTime("sc"); s.Before(t) {
+		t = s
+	}
+	for _, n := range djReadLists(items) {
+		if s := snapTime(plSnapName(n)); s.Before(t) {
+			t = s
+		}
+	}
+	return t
+}
+
 type djSong struct {
 	Q, List, URL string
 }

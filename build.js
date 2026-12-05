@@ -2,6 +2,9 @@
 const fs = require('fs');
 let h = fs.readFileSync('index.src.html', 'utf8');
 h = h.replace('/*CORE*/', () => fs.readFileSync('core.js', 'utf8')).replace('/*APP*/', () => fs.readFileSync('lookup-item.js', 'utf8') + '\n' + fs.readFileSync('app.js', 'utf8'));
+// a build stamp, so an open app can tell a newer version was published and reload itself (Dec 5)
+const stamp = require('crypto').createHash('sha256').update(h).digest('hex').slice(0, 12);
+h = h.replace('<head>', '<head>\n<meta name="cc-build" content="' + stamp + '">');
 fs.writeFileSync('index.html', h);
 console.log('built index.html', h.length, 'bytes');
 

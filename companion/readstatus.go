@@ -18,6 +18,7 @@ import (
 
 type readState struct {
 	State, Type, Detail, Reason string
+	List                        string // the playlist being read
 	At                          time.Time
 }
 
@@ -33,7 +34,13 @@ func setReadState(typ, state, detail string) {
 		return // a read already under way
 	}
 	changed := readCur.State != state || readCur.Type != typ
-	readCur = readState{State: state, Type: typ, Detail: detail, At: time.Now()}
+	list := ""
+	if detail != "" && (detail[0] < '0' || detail[0] > '9') {
+		list, detail = detail, "" // a playlist's name, sent when its read starts
+	} else if readCur.Type == typ {
+		list = readCur.List // a song count for the same read: keep the name
+	}
+	readCur = readState{State: state, Type: typ, Detail: detail, List: list, At: time.Now()}
 	if changed {
 		go nudgeTick()
 	}
@@ -44,7 +51,7 @@ func readResult(typ string, ok bool, reason string) {
 	defer readMu.Unlock()
 	go nudgeTick()
 	if ok {
-		readCur = readState{State: "read", Type: typ, At: time.Now()}
+		readCur = readState{State: "read", Type: typ, List: readCur.List, At: time.Now()}
 		return
 	}
 	readCur = readState{State: "failed", Type: typ, Reason: reason, At: time.Now()}
@@ -55,8 +62,7 @@ var readWhat = map[string]string{"library_apple": "your Apple Music library", "l
 // readReport: what the app shows. Empty when no read is pending.
 func readReport(items []map[string]any) map[string]any {
 	rn := readNowAt(items)
-	pending := snapTime("apple").Before(rn) || snapTime("sc").Before(rn)
-	if !pending {
+	if rn.IsZero() || !readDoneAt(items).Before(rn) {
 		return nil
 	}
 	readMu.Lock()
@@ -68,6 +74,9 @@ func readReport(items []map[string]any) map[string]any {
 	what := readWhat[st.Type]
 	if what == "" {
 		what = "your libraries"
+	}
+	if st.Type == "library_playlist" && st.List != "" {
+		what = "your playlist “" + st.List + "”"
 	}
 	out := map[string]any{"since": rn.Format(time.RFC3339)}
 	switch {

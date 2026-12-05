@@ -366,6 +366,7 @@ async function ccReadScLikes() {
       if (h && !seen.has(h)) seen.set(h, { t: (a.innerText || '').trim(), a: ((u && u.innerText) || '').trim(), u: 'https://soundcloud.com' + h.split('?')[0] });
     });
     still = seen.size === before ? still + 1 : 0;
+    window.__ccProgress = seen.size; // the extension shows this count in the app (Dec 5)
     const last = [...document.querySelectorAll('.badgeList__item, .soundList__item')].pop();
     if (last) last.scrollIntoView({ block: 'end' });
     window.scrollTo(0, document.body.scrollHeight);

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta name="cc-build" content="4421d88432e1">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Clean Crate</title>
@@ -2314,6 +2315,28 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
       kvPull().then(function () { try { renderSideMe(); if (typeof renderDJLists === 'function' && !$('view-home').hidden) renderDJLists(); } catch (e) {} });
     }, 2500);
   })();
+  /* Stay current (Dec 5): GitHub can keep serving the old page for a while after an update, so a normal
+     reload isn't enough. The app checks for a newer build every 10 minutes and whenever it comes back into
+     view, then reloads itself on a fresh address (never while he is typing). */
+  (function stayCurrent() {
+    var meta = document.querySelector('meta[name=cc-build]'), mine = meta && meta.content, last = 0, newer = null;
+    if (!mine || location.protocol === 'file:') return;
+    function reloadNow() {
+      var a = document.activeElement;
+      if (a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) { setTimeout(reloadNow, 5000); return; }
+      try { var u = new URL(location.href); u.searchParams.set('v', newer); location.replace(u.toString()); } catch (e) { location.reload(); }
+    }
+    function check() {
+      if (newer || Date.now() - last < 10 * 60000) return;
+      last = Date.now();
+      fetch(location.pathname + '?cc=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+        var m = /<meta name="cc-build" content="([0-9a-f]+)"/.exec(t);
+        if (m && m[1] !== mine) { newer = m[1]; reloadNow(); }
+      }).catch(function () {});
+    }
+    setTimeout(check, 4000); setInterval(check, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { last = 0; check(); } });
+  })();
   function copyText(text, btn, label) {
     var done = function (t) { btn.textContent = t; setTimeout(function () { btn.textContent = label; }, 1600); };
     try { navigator.clipboard.writeText(text).then(function () { done('Copied'); }, function () { done('Copy was blocked'); }); } catch (e) { done('Copy was blocked'); }
@@ -4195,7 +4218,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
       var e = el('button', 'linkish', 'Edit'); e.type = 'button'; e.addEventListener('click', function () { soundEditing = true; renderSound(); }); box.appendChild(e);
       return;
     }
-    soundEditing = true;
+    if (!soundEditing) soundEditing = 'auto'; // shown because nothing is set yet; switches to the summary once his settings arrive (Dec 5)
     box.appendChild(el('p', 'hint', 'Tell Clean Crate what you play. This leads your weekly dig; what you stream to relax never does.'));
     var picked = {}; (S.genres || []).forEach(function (g) { picked[g] = 1; });
     box.appendChild(el('p', 'sound-label', 'Genres you play'));
@@ -4387,7 +4410,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
     function render() {
       renderBadgeH();
       if ($('view-home').hidden) return;
-      renderStart(); if (!soundEditing || !$('home-sound').childNodes.length) renderSound(); if (!djEditing || !$('home-djlists').childNodes.length) renderDJLists(); renderHealth(); renderDJCard(); renderNeeds(); renderTiles(); renderPlayed(); renderNew();
+      renderStart(); if (soundEditing === 'auto' && soundSet() && !$('home-sound').contains(document.activeElement)) soundEditing = false; if (!soundEditing || !$('home-sound').childNodes.length) renderSound(); if (!djEditing || !$('home-djlists').childNodes.length) renderDJLists(); renderHealth(); renderDJCard(); renderNeeds(); renderTiles(); renderPlayed(); renderNew();
     }
     setInterval(function () { renderBadgeH(); if (!$('view-home').hidden && !document.hidden && !$('view-home').contains(document.activeElement)) render(); }, 5000);
     return { render: render, show: function () { Weekly.refresh(); render(); } };
@@ -4607,6 +4630,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
   var liveStat = null, livePolled = 0;
   function readTimes() {
     var m = mirrorRec() || {}, ls = liveStat || {};
+    if (ls.done !== undefined) return +ls.done || 0; // the computer's own word: Apple Music, SoundCloud and every DJ playlist read (Dec 5)
     var fromCrate = Math.min(m.apple && m.apple.at ? Date.parse(m.apple.at) : 0, m.sc && m.sc.at ? Date.parse(m.sc.at) : 0);
     return Math.max(fromCrate || 0, Math.min(+ls.apple || 0, +ls.sc || 0));
   }
