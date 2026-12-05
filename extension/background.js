@@ -193,11 +193,13 @@ async function longRead(tabId, p, t) {
     args: [p.func.name, p.args(t)],
   });
   const t0 = Date.now();
+  let lastN = 0;
   while (Date.now() - t0 < p.timeout) {
     await new Promise((r) => setTimeout(r, 4000));
-    const [x] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (window.__ccRead ? { state: window.__ccRead.state, r: window.__ccRead.state === 'done' ? window.__ccRead.r : null } : null) });
+    const [x] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (window.__ccRead ? { state: window.__ccRead.state, n: window.__ccProgress || 0, r: window.__ccRead.state === 'done' ? window.__ccRead.r : null } : null) });
     const v = x && x.result;
     if (!v) return { ok: false, reason: 'library read incomplete (the page reloaded)' };
+    if (v.state !== 'done' && v.n && v.n !== lastN) { lastN = v.n; progress(t.type, 'reading', String(v.n)); }
     if (v.state === 'done') return v.r || { ok: false, reason: 'no result' };
   }
   return { ok: false, reason: 'library read incomplete (took longer than 10 minutes)' };
@@ -257,7 +259,7 @@ async function run() {
     // keep the computer from sleeping while there's work waiting (reads wait for him to step away; a
     // sleeping laptop would never do them). The screen can still turn off. Released when the list is empty.
     try { if (todo.length) chrome.power.requestKeepAwake('system'); else chrome.power.releaseKeepAwake(); } catch (e) {}
-    const { tries = {}, made = {}, waitPl = {}, bgFail = {} } = await chrome.storage.local.get(['tries', 'made', 'waitPl', 'bgFail']);
+    const { tries = {}, made = {}, waitPl = {}, bgFail2: bgFail = {} } = await chrome.storage.local.get(['tries', 'made', 'waitPl', 'bgFail2']);
     const now = Date.now(), blocked = new Set();
     let n = 0, deferWin = false;
     for (const t of todo) {
@@ -299,7 +301,7 @@ async function run() {
     if (deferWin && todo.some((t) => /^library_/.test(t.type))) progress('library', 'waiting', '');
     fetch(API + '/result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: '__ext', type: 'heartbeat', ok: true, reason: JSON.stringify(log.slice(0, 10)) }) }).catch(() => {});
     const { history = [] } = await chrome.storage.local.get('history');
-    await chrome.storage.local.set({ tries, made, waitPl, bgFail, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
+    await chrome.storage.local.set({ tries, made, waitPl, bgFail2: bgFail, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
   } catch (e) {
     diag('run error: ' + String(e).slice(0, 200));
     await chrome.storage.local.set({ last: { at: Date.now(), error: /fetch/i.test(String(e)) ? 'The Clean Crate Companion isn’t running on this computer.' : String(e) } });

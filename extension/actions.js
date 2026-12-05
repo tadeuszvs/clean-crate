@@ -266,32 +266,37 @@ async function ccBandcampCart(t) {
 // Read (never change) the songs in his Apple Music library: the Songs list, scrolled to the end.
 async function ccReadAppleLibrary() {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Chrome slows timers to about once a minute in a minimized window; message-channel turns aren't
+  // slowed, so pauses are measured with the clock and yield through a MessageChannel (Dec 4)
+  const turn = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+  const pause = async (ms) => { const until = Date.now() + ms; while (Date.now() < until) await turn(); };
   let sc = null;
-  for (let k = 0; k < 40 && !(sc = document.querySelector('div.scrollable-container')) ; k++) await sleep(500);
-  for (let k = 0; k < 30 && !document.querySelector('[data-testid="library-track"]'); k++) await sleep(500);
+  for (let k = 0; k < 40 && !(sc = document.querySelector('div.scrollable-container')) ; k++) await pause(500);
+  for (let k = 0; k < 30 && !document.querySelector('[data-testid="library-track"]'); k++) await pause(500);
   if (!document.querySelector('[data-testid="library-track"]')) {
     const signedOut = [...document.querySelectorAll('button, a')].some((b) => /^\s*sign in\s*$/i.test(b.textContent || ''));
     return { ok: false, reason: signedOut ? 'signed_out' : 'library did not load' };
   }
   const seen = new Map();
-  let still = 0;
   const t0 = Date.now();
+  let lastNew = Date.now();
   sc.scrollTop = 0;
-  await sleep(600);
-  while (Date.now() - t0 < 540e3) { // keeps going while new songs appear (Dec 4); 9-minute ceiling
+  await pause(600);
+  while (Date.now() - t0 < 540e3) { // keeps going while new songs appear; 9-minute ceiling
     const before = seen.size;
     document.querySelectorAll('[data-testid="library-track"]').forEach((r) => {
       const g = (s) => ((r.querySelector('[data-testid="' + s + '"]') || {}).innerText || '').trim();
       const t = g('library-track__song'), a = g('library-track__artist'), al = g('library-track__album');
       if (t) seen.set(t + '|' + a + '|' + al, { t, a, al });
     });
+    if (seen.size > before) lastNew = Date.now();
+    window.__ccProgress = seen.size; // the extension shows this count in the app
     const end = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
-    still = seen.size === before ? still + 1 : 0;
-    if (end && still > 4) break;
-    if (!end && still > 40) break; // nothing new for a long while and not at the end: stalled
+    if (end && Date.now() - lastNew > 6000) break;    // at the bottom and nothing more loading
+    if (!end && Date.now() - lastNew > 45000) break;  // stalled partway
     sc.scrollTop += Math.max(400, Math.floor(sc.clientHeight * 0.8));
     sc.dispatchEvent(new Event('scroll'));
-    await sleep(300);
+    await pause(seen.size > before ? 150 : 400);
   }
   const complete = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
   // his playlists, from the sidebar (names + pages), so he can tick his DJ playlists in the app

@@ -88,6 +88,10 @@ func readReport(items []map[string]any) map[string]any {
 	case st.State == "reading" && time.Since(st.At) < 8*time.Minute:
 		out["state"] = "reading"
 		out["say"] = "Reading " + what + " in the background…"
+		if n := st.Detail; n != "" && n[0] >= '0' && n[0] <= '9' {
+			out["say"] = "Reading " + what + " in the background… " + n + " songs so far"
+			out["n"] = n
+		}
 	case time.Since(rn) > 10*time.Minute:
 		diagMu.Lock()
 		last := diagLast
