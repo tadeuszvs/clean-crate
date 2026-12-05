@@ -19,9 +19,9 @@ const plan = {
   playlist_add_apple: { wait: 2500, func: ccApplePlaylist, args: (t) => [t], window: true },
   playlist_add_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [t] },
   playlist_remove_sc: { wait: 3000, func: ccScPlaylist, args: (t) => [Object.assign({}, t, { remove: true })] },
-  library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 600e3, bgFirst: true },
-  library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 600e3, bgFirst: true },
-  library_playlist: { wait: 4000, func: ccReadApplePlaylist, args: () => [], window: true, timeout: 600e3, bgFirst: true },
+  library_apple: { wait: 4000, func: ccReadAppleLibrary, args: () => [], window: true, timeout: 600e3, bgFirst: true, long: true },
+  library_sc: { wait: 4000, func: ccReadScLikes, args: () => [], window: true, timeout: 600e3, bgFirst: true, long: true },
+  library_playlist: { wait: 4000, func: ccReadApplePlaylist, args: () => [], window: true, timeout: 600e3, bgFirst: true, long: true },
   free_download: { timeout: 240e3 },
 };
 function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + t.on : t.type === 'playlist_remove' ? 'playlist_remove_' + t.on : (t.type === 'cart_add' && t.store === 'Bandcamp') ? 'cart_add_bandcamp' : t.type]; }
@@ -68,7 +68,7 @@ function pageFor(t) {
 // Each action gets at most 60 seconds, whatever the website does.
 function doAction(t) {
   const ref = { tabId: null };
-  const limit = (planFor(t) || {}).timeout || 60e3;
+  const limit = ((planFor(t) || {}).timeout || 60e3) + ((planFor(t) || {}).long ? 60e3 : 0);
   return Promise.race([doActionInner(t, ref), new Promise((r) => setTimeout(() => {
     if (ref.tabId !== null) chrome.tabs.remove(ref.tabId).catch(() => {});
     r({ ok: false, reason: 'timed out' });
@@ -176,6 +176,32 @@ async function freeDownload(t, ref) {
   }
 }
 
+// Long reads (Dec 4): Chrome shuts the extension's worker down if one step takes over 5 minutes, which
+// silently killed slow library reads. So the read is started inside the page and checked every few
+// seconds: every step is short, and the page does the long part.
+async function longRead(tabId, p, t) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['actions.js'] });
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: (name, args) => {
+      if (!window.__ccRead) {
+        window.__ccRead = { state: 'running' };
+        self[name](...args).then((r) => { window.__ccRead = { state: 'done', r }; }, (e) => { window.__ccRead = { state: 'done', r: { ok: false, reason: String((e && e.message) || e).slice(0, 120) } }; });
+      }
+      return true;
+    },
+    args: [p.func.name, p.args(t)],
+  });
+  const t0 = Date.now();
+  while (Date.now() - t0 < p.timeout) {
+    await new Promise((r) => setTimeout(r, 4000));
+    const [x] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (window.__ccRead ? { state: window.__ccRead.state, r: window.__ccRead.state === 'done' ? window.__ccRead.r : null } : null) });
+    const v = x && x.result;
+    if (!v) return { ok: false, reason: 'library read incomplete (the page reloaded)' };
+    if (v.state === 'done') return v.r || { ok: false, reason: 'no result' };
+  }
+  return { ok: false, reason: 'library read incomplete (took longer than 10 minutes)' };
+}
 async function doActionInner(t, ref) {
   if (t.type === 'free_download') return freeDownload(t, ref);
   const p = planFor(t);
@@ -185,6 +211,7 @@ async function doActionInner(t, ref) {
     tabId = await (p.window && !t.bg ? openWindow(pageFor(t)) : openTab(pageFor(t)));
     ref.tabId = tabId;
     await new Promise((r) => setTimeout(r, p.wait));
+    if (p.long) return await longRead(tabId, p, t);
     const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: p.func, args: p.args(t) });
     return (res && res.result) || { ok: false, reason: 'no result' };
   } catch (e) {
@@ -217,7 +244,7 @@ function progress(type, state, detail) {
 // _Clean Crate/extension-diag.txt so problems can be seen instead of guessed (Dec 4)
 function diag(msg) { progress('diag', 'note', '[' + chrome.runtime.getManifest().version + '] ' + msg); }
 async function run() {
-  if (running && Date.now() - running < 15 * 60e3) { diag('run skipped: previous run still going since ' + new Date(running).toLocaleTimeString()); return; }
+  if (running && Date.now() - running < 40 * 60e3) { diag('run skipped: previous run still going since ' + new Date(running).toLocaleTimeString()); return; }
   running = Date.now();
   const log = [];
   try {
