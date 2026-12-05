@@ -894,6 +894,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
     const url = new URL(request.url);
     if (url.pathname === '/sync') return sync(request, url, env, cors);
+    if (url.pathname === '/signal') return signal(url, env, cors);
     if (url.pathname === '/pair/new' || url.pathname === '/pair/claim') return pair(request, url, env, cors);
     if (url.pathname === '/suggest') return suggest(url, ctx, cors);
     if (url.pathname === '/crate/lookup' && request.method === 'POST') return crateLookupRoute(url, env, ctx, cors);
@@ -1044,6 +1045,19 @@ async function sync(request, url, env, cors) {
     return json({ ok: true }, 200, cors);
   }
   return json({ error: 'Use GET or PUT' }, 405, cors);
+}
+
+// A tiny "anything new?" check for the companion (Dec 4): just the time of his last "Read my libraries now"
+// tap, so the companion can check every few seconds without downloading the whole crate.
+async function signal(url, env, cors) {
+  if (!env.CRATE) return json({ error: 'Sync storage is not set up' }, 503, cors);
+  const key = url.searchParams.get('key') || '';
+  if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  const id = 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const data = await kvJson(env, id, { items: [] });
+  const p = (Array.isArray(data.items) ? data.items : []).find(i => i && i.id === '__prefs');
+  return json({ readNowAt: (p && p.prefs && p.prefs.readNowAt) || 0, savedAt: data.savedAt || '' }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /* ---------------- pairing a computer: a short code instead of a long private link ---------------- */

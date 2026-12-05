@@ -431,7 +431,11 @@ func readNowAt(items []map[string]any) time.Time {
 		if str(i["id"]) == "__prefs" {
 			p, _ := i["prefs"].(map[string]any)
 			if ms := num(p["readNowAt"]); ms > 0 && ms < float64(time.Now().Add(time.Hour).UnixMilli()) {
-				return time.UnixMilli(int64(ms))
+				t := time.UnixMilli(int64(ms))
+				if st := signalTime(); st.After(t) {
+					return st // a tap the quick check saw before the crate caught up
+				}
+				return t
 			}
 		}
 	}

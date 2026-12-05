@@ -5,8 +5,8 @@ const API = 'http://127.0.0.1:47823';
 const PER_RUN = 40;   // catch-up speed: keeps going until the list is done
 
 // A new version gets a clean slate: things that failed under the old version are retried right away.
-chrome.runtime.onInstalled.addListener(async () => { await chrome.storage.local.remove('tries'); await chrome.storage.local.remove('waitPl'); chrome.alarms.create('tick', { periodInMinutes: 1 }); run(); });
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 1 }));
+chrome.runtime.onInstalled.addListener(async () => { await chrome.storage.local.remove('tries'); await chrome.storage.local.remove('waitPl'); chrome.alarms.create('tick', { periodInMinutes: 0.5 }); run(); });
+chrome.runtime.onStartup.addListener(() => chrome.alarms.create('tick', { periodInMinutes: 0.5 }));
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tick') run(); });
 chrome.runtime.onMessage.addListener((m, _s, reply) => { if (m === 'run') { run().then(() => reply(true)); return true; } });
 
@@ -330,5 +330,20 @@ async function run() {
   // More waiting? Start the next batch right away instead of waiting for the next minute.
   const { last } = await chrome.storage.local.get('last');
   if (last && last.left > 0 && last.done > 0) setTimeout(run, 1000);
+  else waitForWork();
+}
+// Reads start in seconds (Dec 4): between runs, keep one quiet request open to the companion; it answers
+// the moment he taps "Read my libraries now", and the run starts right away.
+let waiting = false;
+async function waitForWork() {
+  if (waiting) return;
+  waiting = true;
+  try {
+    for (let k = 0; k < 8; k++) { // about 3 minutes, then the regular check takes over
+      const r = await fetch(API + '/wait').then((x) => x.json()).catch(() => null);
+      if (!r) break;
+      if (r.work) { waiting = false; run(); return; }
+    }
+  } finally { waiting = false; }
 }
 try { chrome.idle.setDetectionInterval(180); chrome.idle.onStateChanged.addListener((s) => { if (s !== 'active') run(); }); } catch (e) {}

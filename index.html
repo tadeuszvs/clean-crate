@@ -4576,7 +4576,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
     else b.addEventListener('click', function () { setPrefs({ readNowAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); });
     wrap.appendChild(b);
     if (pending) {
-      var say = rd && rd.say ? rd.say : 'Sent to your computer. Waiting for it to pick this up (about a minute).';
+      var say = rd && rd.say ? rd.say : 'Sent to your computer. Starting in a few seconds…';
       wrap.appendChild(el('p', 'hint' + (rd && (rd.state === 'failed' || rd.state === 'offline') ? ' warn' : ''), say));
     } else if (at && readAt) {
       wrap.appendChild(el('p', 'hint', 'Last read ' + new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.'));

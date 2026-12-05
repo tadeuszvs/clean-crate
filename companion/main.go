@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.50"
+const version = "companion-1.51"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -103,6 +103,7 @@ func main() {
 		log.Println("paired")
 	}
 	log.Println("started", version)
+	go signalLoop()
 	once := len(os.Args) > 1 && os.Args[1] == "--once"
 	lastCrate := time.Time{}
 	for {
@@ -118,7 +119,20 @@ func main() {
 		if once {
 			return
 		}
-		time.Sleep(60 * time.Second)
+		select { // every minute, or sooner when a read starts, moves or ends (the app shows it right away)
+		case <-tickWake:
+			time.Sleep(2 * time.Second)
+		case <-time.After(60 * time.Second):
+		}
+	}
+}
+
+var tickWake = make(chan struct{}, 1)
+
+func nudgeTick() {
+	select {
+	case tickWake <- struct{}{}:
+	default:
 	}
 }
 

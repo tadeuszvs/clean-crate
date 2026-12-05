@@ -32,12 +32,17 @@ func setReadState(typ, state, detail string) {
 	if state == "waiting" && readCur.State == "reading" && time.Since(readCur.At) < 5*time.Minute {
 		return // a read already under way
 	}
+	changed := readCur.State != state || readCur.Type != typ
 	readCur = readState{State: state, Type: typ, Detail: detail, At: time.Now()}
+	if changed {
+		go nudgeTick()
+	}
 }
 
 func readResult(typ string, ok bool, reason string) {
 	readMu.Lock()
 	defer readMu.Unlock()
+	go nudgeTick()
 	if ok {
 		readCur = readState{State: "read", Type: typ, At: time.Now()}
 		return
