@@ -244,8 +244,8 @@ func (c *genreCtx) playlistFor(i map[string]any) string {
 		}
 		return pick("DnB")
 	case bpm >= 129 && bpm <= 145:
-		if jungleTag || (rh.Breaks >= rhythmCalibration().BreaksJungle+0.15) {
-			return pick("Jungle") // breakbeat at garage speed: clearly chopped breaks, not 2-step
+		if jungleTag { // Dec 5: the breakbeat score overlaps on his real UKG (swung hats score high), so at
+			return pick("Jungle") // garage speed only a jungle/breakbeat label moves a song out of UKG
 		}
 		return pick("UKG")
 	case bpm >= 115 && bpm < 129:
