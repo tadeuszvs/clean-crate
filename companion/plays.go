@@ -125,12 +125,21 @@ func playsPatches(items []map[string]any, rb map[string]any, patches map[string]
 			}
 		}
 	}
-	if len(ap) == 0 && len(rbp) == 0 {
-		return
-	}
+	inPref := preferredIndex(items, map[string]bool{}, true)
 	for _, i := range items {
 		if str(i["kind"]) != "" || i["deleted"] == true || strings.HasPrefix(str(i["id"]), "__") {
 			continue
+		}
+		// is the song in his Apple Music library? (either way round: "Song - Artist" uploads) — the app
+		// never calls those "SoundCloud only" (Dec 4)
+		ia := inPref(songKey(i)) || inPref(keyOf(itemTitle(i), itemArtist(i)))
+		if (i["inApple"] == true) != ia {
+			id := str(i["id"])
+			if patches[id] == nil {
+				patches[id] = map[string]any{}
+			}
+			patches[id]["inApple"] = ia
+			patches[id]["updatedAt"] = time.Now().UnixMilli()
 		}
 		k := songKey(i)
 		a, r := ap[k], rbp[k]

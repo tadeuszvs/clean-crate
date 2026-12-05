@@ -501,7 +501,7 @@
     if (i.status === 'got') return 'got';
     if (i.found === 'pending' || i.found === 'queued') return 'pending';
     if (i.found === 'error') return 'error';
-    if (i.found === 'none') return i.scOnly ? 'sconly' : 'none';
+    if (i.found === 'none') return i.scOnly && !i.inApple ? 'sconly' : 'none'; // in his Apple library: not "SoundCloud only"
     // Free only when the free file is the exact song (or the same song in a clean/extended/original cut).
     if (i.best && i.best.free) return officialFree(i) && !i.freeWrong ? 'free' : 'check';
     if (i.best) return 'buy';
@@ -1127,7 +1127,7 @@
     } else if (g === 'free') meta.appendChild(el('span', 'pill ok', 'Free · ' + i.best.store + ' · downloads automatically'));
     else if (g === 'check') meta.appendChild(el('span', 'pill', 'Free link to check'));
     else if (g === 'pending') meta.appendChild(el('span', 'loading', 'Checking…'));
-    else if (g === 'none') meta.appendChild(el('span', null, 'Not available to buy yet · checked again automatically'));
+    else if (g === 'none') meta.appendChild(el('span', null, i.inApple ? 'In your Apple Music library · no store sells a file yet · checked again automatically' : 'Not available to buy yet · checked again automatically'));
     else if (g === 'sconly') meta.appendChild(el('span', null, 'Only streams on SoundCloud · checked again monthly'));
     else if (g === 'error') meta.appendChild(el('span', null, 'Not checked yet'));
     else if (tabOf(i) === 'library') meta.appendChild(el('span', null, i.libraryFile ? 'Rekordbox Assets: ' + i.libraryFile : 'In your library'));

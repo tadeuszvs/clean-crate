@@ -62,6 +62,16 @@
       return data;
     }, function () { return data; });
   }
+  // SoundCloud uploads are often titled "Song - Artist" (Faneto - Chief Keef): when nothing is found,
+  // try the other way round before calling it SoundCloud-only (Dec 4).
+  function withSwapRetry(q, data, fetchHelper) {
+    var m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(q || '');
+    if (!data || !m || storeHit(data)) return data;
+    return fetchHelper(m[2] + ' - ' + m[1]).then(function (alt) {
+      if (alt && alt.sources && storeHit(alt)) { alt.swapped = true; return alt; }
+      return data;
+    }, function () { return data; });
+  }
   function applyLookup(item, data, apple) {
     var vm = Core.viewModel(data, apple);
     item.checkedAt = Date.now();
@@ -108,7 +118,8 @@
   }
   function lookupItem(item, fetchHelper, fetchJSON) {
     var q = cleanQuery(item.q);
-    var helper = fetchHelper(q).catch(function () { return null; }).then(function (data) { return withSimpleRetry(q, data, fetchHelper); });
+    var helper = fetchHelper(q).catch(function () { return null; }).then(function (data) { return withSimpleRetry(q, data, fetchHelper); })
+      .then(function (data) { return withSwapRetry(q, data, fetchHelper); });
     var apple = fetchJSON('https://itunes.apple.com/search?entity=song&limit=10&country=US&term=' + encodeURIComponent(q.replace(/\s+[-–—]\s+/, ' ')))
       .then(function (j) { return Core.appleItems(j, q); }).catch(function () { return []; });
     return Promise.all([helper, apple]).then(function (res) {
@@ -120,7 +131,7 @@
     });
   }
   var L = { nTok: nTok, officialUrl: officialUrl, officialFree: officialFree, cleanQuery: cleanQuery, simpleQuery: simpleQuery, storeHit: storeHit,
-    withSimpleRetry: withSimpleRetry, applyLookup: applyLookup, sourcesFrom: sourcesFrom, lookupItem: lookupItem };
+    withSimpleRetry: withSimpleRetry, withSwapRetry: withSwapRetry, applyLookup: applyLookup, sourcesFrom: sourcesFrom, lookupItem: lookupItem };
   root.LookupItem = L;
   if (typeof module !== 'undefined' && module.exports) module.exports = L;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1648,6 +1648,16 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
       return data;
     }, function () { return data; });
   }
+  // SoundCloud uploads are often titled "Song - Artist" (Faneto - Chief Keef): when nothing is found,
+  // try the other way round before calling it SoundCloud-only (Dec 4).
+  function withSwapRetry(q, data, fetchHelper) {
+    var m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(q || '');
+    if (!data || !m || storeHit(data)) return data;
+    return fetchHelper(m[2] + ' - ' + m[1]).then(function (alt) {
+      if (alt && alt.sources && storeHit(alt)) { alt.swapped = true; return alt; }
+      return data;
+    }, function () { return data; });
+  }
   function applyLookup(item, data, apple) {
     var vm = Core.viewModel(data, apple);
     item.checkedAt = Date.now();
@@ -1694,7 +1704,8 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
   }
   function lookupItem(item, fetchHelper, fetchJSON) {
     var q = cleanQuery(item.q);
-    var helper = fetchHelper(q).catch(function () { return null; }).then(function (data) { return withSimpleRetry(q, data, fetchHelper); });
+    var helper = fetchHelper(q).catch(function () { return null; }).then(function (data) { return withSimpleRetry(q, data, fetchHelper); })
+      .then(function (data) { return withSwapRetry(q, data, fetchHelper); });
     var apple = fetchJSON('https://itunes.apple.com/search?entity=song&limit=10&country=US&term=' + encodeURIComponent(q.replace(/\s+[-–—]\s+/, ' ')))
       .then(function (j) { return Core.appleItems(j, q); }).catch(function () { return []; });
     return Promise.all([helper, apple]).then(function (res) {
@@ -1706,7 +1717,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
     });
   }
   var L = { nTok: nTok, officialUrl: officialUrl, officialFree: officialFree, cleanQuery: cleanQuery, simpleQuery: simpleQuery, storeHit: storeHit,
-    withSimpleRetry: withSimpleRetry, applyLookup: applyLookup, sourcesFrom: sourcesFrom, lookupItem: lookupItem };
+    withSimpleRetry: withSimpleRetry, withSwapRetry: withSwapRetry, applyLookup: applyLookup, sourcesFrom: sourcesFrom, lookupItem: lookupItem };
   root.LookupItem = L;
   if (typeof module !== 'undefined' && module.exports) module.exports = L;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -2214,7 +2225,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
     if (i.status === 'got') return 'got';
     if (i.found === 'pending' || i.found === 'queued') return 'pending';
     if (i.found === 'error') return 'error';
-    if (i.found === 'none') return i.scOnly ? 'sconly' : 'none';
+    if (i.found === 'none') return i.scOnly && !i.inApple ? 'sconly' : 'none'; // in his Apple library: not "SoundCloud only"
     // Free only when the free file is the exact song (or the same song in a clean/extended/original cut).
     if (i.best && i.best.free) return officialFree(i) && !i.freeWrong ? 'free' : 'check';
     if (i.best) return 'buy';
@@ -2840,7 +2851,7 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
     } else if (g === 'free') meta.appendChild(el('span', 'pill ok', 'Free · ' + i.best.store + ' · downloads automatically'));
     else if (g === 'check') meta.appendChild(el('span', 'pill', 'Free link to check'));
     else if (g === 'pending') meta.appendChild(el('span', 'loading', 'Checking…'));
-    else if (g === 'none') meta.appendChild(el('span', null, 'Not available to buy yet · checked again automatically'));
+    else if (g === 'none') meta.appendChild(el('span', null, i.inApple ? 'In your Apple Music library · no store sells a file yet · checked again automatically' : 'Not available to buy yet · checked again automatically'));
     else if (g === 'sconly') meta.appendChild(el('span', null, 'Only streams on SoundCloud · checked again monthly'));
     else if (g === 'error') meta.appendChild(el('span', null, 'Not checked yet'));
     else if (tabOf(i) === 'library') meta.appendChild(el('span', null, i.libraryFile ? 'Rekordbox Assets: ' + i.libraryFile : 'In your library'));
