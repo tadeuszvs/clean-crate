@@ -1015,8 +1015,10 @@
     var g = group(i);
     if (i.deleted) return i.cleanedAt ? 'library' : null;
     if (g === 'got') return 'library';
+    // Free (Dec 4): only songs that need him for a step (a sign-up gate, an email, a free link to check)
+    if (i.needsYou || (g === 'check' && i.best && i.best.free)) return 'free';
     if (g === 'buy' || g === 'check' || (g === 'pending' && i.best)) return 'get';
-    return 'waiting';
+    return 'waiting'; // downloading on its own, or not available yet
   }
   function inFilter(i, f) { return f === 'all' ? true : tabOf(i) === f; }
   function crateItems(tab) { return state.items.filter(function (i) { return tabOf(i) === tab; }); }
@@ -1264,12 +1266,12 @@
     renderLibraries(); renderDJ(); renderMirror(); renderBell();
     if (!state.tab) state.tab = 'get';
     if (!$('carts').hidden) { renderCarts(); renderBadge(); return; }
-    var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library');
+    var get = crateItems('get'), waiting = crateItems('waiting'), lib = crateItems('library'), freeT = crateItems('free');
     var ups = get.filter(isUpgrade), news = get.filter(function (i) { return !isUpgrade(i); });
     renderBadge();
     $('crate-sum').textContent = lib.length + ' in high quality · ' + ups.length + ' to upgrade · ' + news.length + ' new';
-    $('n-get').textContent = get.length; $('n-waiting').textContent = waiting.length; $('n-library').textContent = lib.length;
-    ['get', 'waiting', 'library'].forEach(function (t) { $('tab-' + t).setAttribute('aria-selected', String(state.tab === t)); });
+    $('n-get').textContent = get.length; $('n-waiting').textContent = waiting.length; $('n-library').textContent = lib.length; $('n-free').textContent = freeT.length || '';
+    ['get', 'free', 'waiting', 'library'].forEach(function (t) { $('tab-' + t).setAttribute('aria-selected', String(state.tab === t)); });
     var carted = state.items.filter(function (i) { return !i.deleted && inCart(i); });
     $('cart-note').hidden = !carted.length || state.buying;
     if (carted.length) $('cart-note').textContent = '🛒 ' + carted.length + ' track' + (carted.length === 1 ? '' : 's') + ' in your carts · see carts';
@@ -1307,10 +1309,13 @@
         var b2 = el('div', 'list'); genreGroups(b2, news, null, 'new'); list.appendChild(b2);
       }
       shownN = get.length;
+    } else if (state.tab === 'free') {
+      if (freeT.length) { list.appendChild(section('Free, but one step needs you', String(freeT.length), 'A sign-up gate, an email or a link to check. Clean Crate never does these for you. Everything else free downloads on its own (see Waiting).')); var bf = el('div', 'list'); genreGroups(bf, freeT, null, 'free'); list.appendChild(bf); }
+      shownN = freeT.length;
     } else if (state.tab === 'waiting') {
-      var free = waiting.filter(function (i) { var g = group(i); return g === 'free' || g === 'check'; });
-      var rest = waiting.filter(function (i) { return free.indexOf(i) < 0; });
-      if (free.length) { list.appendChild(section('Free downloads', String(free.length), 'These download and get filed by genre on their own.')); var b3 = el('div', 'list'); genreGroups(b3, free, null, 'free'); list.appendChild(b3); }
+      var auto = waiting.filter(function (i) { return group(i) === 'free'; });
+      var rest = waiting.filter(function (i) { return auto.indexOf(i) < 0; });
+      if (auto.length) { list.appendChild(section('Downloading on their own', String(auto.length), 'Free downloads Clean Crate is collecting and filing by genre. Nothing for you to do.')); var b3 = el('div', 'list'); genreGroups(b3, auto, null, 'free'); list.appendChild(b3); }
       if (rest.length) { list.appendChild(section('Not available yet', String(rest.length), 'Checked again automatically. When one becomes free or buyable it moves over.')); var b4 = el('div', 'list'); genreGroups(b4, rest, null, 'wait'); list.appendChild(b4); }
       shownN = waiting.length;
     } else {
@@ -2601,7 +2606,7 @@
       var get = crateItems('get'), ups = get.filter(isUpgrade).length, wait = crateItems('waiting').length, wc = Weekly.counts();
       box.appendChild(tile(wc.todo, (wc.todo === 1 ? 'track' : 'tracks') + ' left to judge', function () { show('weekly'); }, wc.todo > 0));
       box.appendChild(tile(get.length, 'to get' + (ups ? ' (' + ups + ' upgrade' + (ups === 1 ? '' : 's') + ')' : ''), goUpgrades));
-      box.appendChild(tile(wait, 'free & waiting', function () { show('crate'); state.tab = 'waiting'; renderCrate(); }));
+      box.appendChild(tile(wait, 'waiting', function () { show('crate'); state.tab = 'waiting'; renderCrate(); }));
       box.appendChild(tile(libTracks().length || '—', 'in your DJ folders · check files', function () { show('check'); }));
     }
     function renderPlayed() {
