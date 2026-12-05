@@ -310,7 +310,8 @@ async function ccReadAppleLibrary() {
 
 // Read (never change) one of his playlists: every song on its page, scrolled to the end.
 async function ccReadApplePlaylist() {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const turn = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+  const sleep = async (ms) => { const until = Date.now() + ms; while (Date.now() < until) await turn(); }; // not slowed in a minimized window
   const ROW = '[data-testid="track-list-item"], .songs-list-row, [data-testid="library-track"]';
   for (let k = 0; k < 40 && !document.querySelector(ROW); k++) await sleep(500);
   if (!document.querySelector(ROW)) {
@@ -331,6 +332,7 @@ async function ccReadApplePlaylist() {
       const a = txt(r, ['[data-testid="track-title-by-line"]', '.songs-list-row__by-line', '[data-testid="library-track__artist"]', '.songs-list__col--secondary']);
       if (t) seen.set(t + '|' + a, { t, a: a.split('\n')[0] });
     });
+    window.__ccProgress = seen.size;
     const end = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
     still = seen.size === before ? still + 1 : 0;
     if (end && still > 4) break;
