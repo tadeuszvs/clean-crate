@@ -206,7 +206,21 @@ func buildTodo(items []map[string]any) []todo {
 				on = "sc" // never a SoundCloud playlist for a song that lives in his Apple Music library
 			}
 			pl := gctx.playlistFor(i)
-			// already in a different Clean Crate playlist on that platform: a move (shown to him first)
+			// already in a different Clean Crate playlist on that platform: a move (shown to him first),
+			// only on a strong clue; otherwise it stays where it is and isn't added anywhere else
+			inSome := ""
+			for full := range createdPlaylists {
+				if parts := strings.SplitN(full, "|", 2); parts[0] == on && inPlaylists[full+"|"+normText(q)] {
+					inSome = parts[1]
+				}
+			}
+			if inSome != "" && inSome != pl {
+				if strong := gctx.strongFor(i); strong != "" {
+					pl = strong
+				} else if !(plan.ok(on, pl, q) && !plan.approvals["*"]) { // a move he approved line by line still goes
+					pl = inSome
+				}
+			}
 			if on != "" && pl != "" {
 				for full := range createdPlaylists {
 					parts := strings.SplitN(full, "|", 2)

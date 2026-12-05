@@ -1106,3 +1106,19 @@ func TestGenreRules(t *testing.T) {
 		t.Fatalf("rap label beats double-time BPM: %q", p)
 	}
 }
+
+func TestStrongCluesOnlyForMoves(t *testing.T) {
+	cfg = Config{Assets: t.TempDir()}
+	items := []map[string]any{{"id": "__rbexport", "kind": "rbexport", "v": 2.0, "tracks": map[string]any{
+		"a.mp3": []any{"", 138.0, 1.0, "Travis Scott", "Remix A", "C:/M/Rekordbox Assets/UKG/a.mp3", ""},
+		"b.mp3": []any{"", 138.0, 1.0, "Travis Scott", "Remix B", "C:/M/Rekordbox Assets/UKG/b.mp3", ""},
+	}}}
+	g := newGenreCtx(items)
+	backyard := map[string]any{"q": "Travis Scott - Backyard"}
+	if g.playlistFor(backyard) != "Clean Crate · UKG" || g.strongFor(backyard) != "" {
+		t.Fatal("artist rule is a weak clue: decides new songs, never a move")
+	}
+	if g.strongFor(map[string]any{"q": "X - Y", "libraryFile": "DnB/x.mp3"}) != "Clean Crate · DnB" {
+		t.Fatal("his folder is a strong clue")
+	}
+}

@@ -126,6 +126,29 @@ func newGenreCtx(items []map[string]any) *genreCtx {
 	return c
 }
 
+// strongFor: the playlist from a strong clue only (his correction, his folder, his DJ software's tag), or "".
+// A song already in a playlist only moves on a strong clue (Dec 4: 6 of his 8 skipped moves came from
+// BPM or the artist's usual genre); weak clues only decide where new songs go.
+func (c *genreCtx) strongFor(i map[string]any) string {
+	if g := c.override[normText(str(i["q"]))]; g != "" {
+		return "Clean Crate · " + g
+	}
+	if lf := str(i["libraryFile"]); lf != "" {
+		if g := genreOfFolder(strings.SplitN(strings.ReplaceAll(lf, "\\", "/"), "/", 2)[0]); g != "" {
+			return "Clean Crate · " + g
+		}
+	}
+	if info, ok := c.byKey[songKey(i)]; ok {
+		if g := genreOfFolder(info.folder); g != "" {
+			return "Clean Crate · " + g
+		}
+		if g := genreOfTag(info.tag); g != "" {
+			return "Clean Crate · " + g
+		}
+	}
+	return ""
+}
+
 func (c *genreCtx) playlistFor(i map[string]any) string {
 	pick := func(g string) string {
 		if g == "" {
