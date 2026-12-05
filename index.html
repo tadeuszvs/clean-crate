@@ -2295,6 +2295,20 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
   $('sync-copy').addEventListener('click', function () { copyText(syncLinkFor(remote.key), $('sync-copy'), 'Copy link'); });
   $('sync-join-go').addEventListener('click', function () { if (joinFromText($('sync-join').value)) $('sync-join').value = ''; });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && remote.mode === 'kv') kvPull(); });
+  // Keep the screen current while it's open (Dec 4): it used to fetch only on open, so a finished read
+  // kept showing "Read queued". Every 5 s while a read is pending, every 60 s otherwise.
+  (function livePull() {
+    var last = 0;
+    setInterval(function () {
+      if (remote.mode !== 'kv' || document.hidden) return;
+      var P = prefs(), m = mirrorRec() || {};
+      var readAt = Math.min(m.apple && m.apple.at ? Date.parse(m.apple.at) : 0, m.sc && m.sc.at ? Date.parse(m.sc.at) : 0);
+      var pending = (+P.readNowAt || 0) > readAt;
+      if (Date.now() - last < (pending ? 5000 : 60000)) return;
+      last = Date.now();
+      kvPull().then(function () { try { renderSideMe(); if (typeof renderDJLists === 'function' && !$('view-home').hidden) renderDJLists(); } catch (e) {} });
+    }, 2500);
+  })();
   function copyText(text, btn, label) {
     var done = function (t) { btn.textContent = t; setTimeout(function () { btn.textContent = label; }, 1600); };
     try { navigator.clipboard.writeText(text).then(function () { done('Copied'); }, function () { done('Copy was blocked'); }); } catch (e) { done('Copy was blocked'); }
