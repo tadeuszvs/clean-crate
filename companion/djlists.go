@@ -14,9 +14,6 @@ package main
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -133,12 +130,6 @@ func djListPatches(items []map[string]any, assetsHas func(string) bool, patches 
 			readAll = false
 		}
 	}
-	scFresh := false
-	if t := snapTime("sc"); !t.IsZero() && time.Since(t) < 3*24*time.Hour {
-		scFresh = true
-	}
-	var scGone []map[string]any
-	scLive := 0
 	have := map[string]map[string]any{} // any record for the song, kept or not
 	now := time.Now().UnixMilli()
 	for _, i := range items {
@@ -150,23 +141,10 @@ func djListPatches(items []map[string]any, assetsHas func(string) bool, patches 
 			have[k] = i
 		}
 		from := str(i["from"])
-		if from == "soundcloud like" && i["deleted"] != true {
-			scLive++
-		}
-		// records that exist only because a song was in a library list: they follow that list. A SoundCloud
-		// like that's gone (or Clean Crate undid it) leaves too, e.g. Faneto (Dec 4)
-		ours := i["djList"] != nil || strings.HasPrefix(from, "library check (Apple") || (from == "soundcloud like" && scFresh)
+		ours := i["djList"] != nil || strings.HasPrefix(from, "library check (Apple")
 		if readAll && ours && i["deleted"] != true && str(i["status"]) != "got" && str(i["streaming"]) == "" {
-			_, still := songs[k]
-			if !still {
-				_, still = songs[keyOf(itemTitle(i), itemArtist(i))]
-			}
-			if !still {
-				if from == "soundcloud like" {
-					scGone = append(scGone, i)
-				} else {
-					patches[str(i["id"])] = map[string]any{"deleted": true, "removedWhy": notDJ, "updatedAt": now}
-				}
+			if _, still := songs[k]; !still {
+				patches[str(i["id"])] = map[string]any{"deleted": true, "removedWhy": notDJ, "updatedAt": now}
 			}
 		}
 	}
@@ -186,22 +164,6 @@ func djListPatches(items []map[string]any, assetsHas func(string) bool, patches 
 			}
 		}
 		return false
-	}
-	// safety: matching SoundCloud names is fuzzy, so only a handful go at a time; a big batch means the
-	// matching is off — nothing is removed and the list is written down to check
-	if len(scGone) > 0 {
-		var names []string
-		for _, i := range scGone {
-			names = append(names, str(i["q"]))
-		}
-		if len(scGone) <= 15 && len(scGone)*5 <= scLive+5 {
-			for _, i := range scGone {
-				patches[str(i["id"])] = map[string]any{"deleted": true, "removedWhy": "no longer liked on SoundCloud", "updatedAt": now}
-			}
-		}
-		if cfg.Assets != "" && !cfg.DryRun {
-			os.WriteFile(filepath.Join(cfg.Assets, "_Clean Crate", "soundcloud-likes-gone.txt"), []byte(fmt.Sprintf("%s  %d of %d SoundCloud-like crate songs are no longer liked%s:\n%s\n", now2(), len(scGone), scLive, map[bool]string{true: " (taken out of the crate)", false: " (too many at once: left alone, check the matching)"}[len(scGone) <= 15 && len(scGone)*5 <= scLive+5], strings.Join(names, "\n"))), 0o644)
-		}
 	}
 	for k, s := range songs {
 		if assetsHas(k) || gone(k) {
@@ -231,5 +193,3 @@ func fromFor(list string) string {
 	}
 	return "apple music playlist"
 }
-
-func now2() string { return time.Now().Format("2006-01-02 15:04") }
