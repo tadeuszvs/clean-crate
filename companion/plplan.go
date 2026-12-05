@@ -29,10 +29,24 @@ func playlistPlanApproved() bool {
 	return err == nil
 }
 
+func dedupe(l []plMove) []plMove {
+	seen := map[string]bool{}
+	var out []plMove
+	for _, m := range l {
+		k := m.On + "|" + m.From + "|" + m.To + "|" + normText(m.Track)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func (p *plPlan) write() {
 	if cfg.Assets == "" || cfg.DryRun {
 		return
 	}
+	p.moves, p.adds = dedupe(p.moves), dedupe(p.adds)
 	plat := map[string]string{"sc": "SoundCloud", "apple": "Apple Music"}
 	short := func(s string) string { return strings.TrimPrefix(s, "Clean Crate · ") }
 	var b strings.Builder

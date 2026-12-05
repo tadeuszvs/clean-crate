@@ -141,24 +141,17 @@ func (c *genreCtx) playlistFor(i map[string]any) string {
 			return pick(g)
 		}
 	}
-	// 3. BPM
-	bpm := num(i["bpm"])
-	if bpm == 0 && hasRB {
-		bpm = info.bpm
+	// 3. a clear non-dance label (hip-hop, reggaeton, latin) from the store/SoundCloud: BPM can't tell
+	//    a rap song from DnB (double time) or UKG (half time), so this comes before BPM
+	var tags []string
+	if t, ok := i["tags"].([]any); ok {
+		for _, x := range t {
+			tags = append(tags, str(x))
+		}
 	}
-	switch {
-	case bpm >= 160 && bpm <= 180:
-		if strings.Contains(strings.ToLower(str(i["genre"])), "jungle") {
-			return pick("Jungle")
-		}
-		return pick("DnB")
-	case bpm >= 133 && bpm <= 145:
-		return pick("UKG")
-	case bpm >= 118 && bpm < 133:
-		if g := genreOfTag(str(i["genre"])); g == "UKG" {
-			return pick("UKG")
-		}
-		return pick("House")
+	label := genreOfTag(strings.Join(append([]string{str(i["genre"])}, tags...), " "))
+	if label == "Rap" || label == "Reggaeton" || label == "Latin" {
+		return pick(label)
 	}
 	// 4. the artist's usual genre in his collection
 	if m := c.artist[artistNorm(itemArtist(i))]; m != nil {
@@ -173,12 +166,25 @@ func (c *genreCtx) playlistFor(i map[string]any) string {
 			return pick(best)
 		}
 	}
-	// 5. the store's / SoundCloud's label
-	var tags []string
-	if t, ok := i["tags"].([]any); ok {
-		for _, x := range t {
-			tags = append(tags, str(x))
-		}
+	// 5. BPM (dance music only reaches here)
+	bpm := num(i["bpm"])
+	if bpm == 0 && hasRB {
+		bpm = info.bpm
 	}
-	return pick(genreOfTag(strings.Join(append([]string{str(i["genre"])}, tags...), " ")))
+	switch {
+	case bpm >= 160 && bpm <= 180:
+		if strings.Contains(strings.ToLower(str(i["genre"])), "jungle") {
+			return pick("Jungle")
+		}
+		return pick("DnB")
+	case bpm >= 129 && bpm <= 145:
+		return pick("UKG")
+	case bpm >= 115 && bpm < 129:
+		if label == "UKG" {
+			return pick("UKG")
+		}
+		return pick("House")
+	}
+	// 6. the store's / SoundCloud's dance label
+	return pick(label)
 }

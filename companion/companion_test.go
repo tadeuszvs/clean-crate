@@ -1102,4 +1102,7 @@ func TestGenreRules(t *testing.T) {
 	if p := g.playlistFor(map[string]any{"q": "X - Y", "libraryFile": "House/x.mp3", "genre": "uk garage"}); p != "Clean Crate · House" {
 		t.Fatalf("his folder first: %q", p)
 	}
+	if p := g.playlistFor(map[string]any{"q": "50 Cent - Many Men", "bpm": 170.0, "genre": "Hip-Hop/Rap"}); p != "Clean Crate · Rap" {
+		t.Fatalf("rap label beats double-time BPM: %q", p)
+	}
 }
