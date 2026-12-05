@@ -42,7 +42,7 @@ h1{font-size:24px}label{display:block;margin:18px 0 6px;color:#bbb}input{width:1
 #code{letter-spacing:4px;text-transform:uppercase;font-size:24px}button{margin-top:24px;padding:14px 22px;font-size:17px;border:0;border-radius:12px;background:#f5c518;color:#111;font-weight:700;cursor:pointer}
 .hint{color:#999;font-size:14px}.err{color:#ff7b7b}.ok{color:#7bffa1}</style></head><body>
 <h1>Set up Clean Crate on this computer</h1>
-<p class="hint">In the Clean Crate app, open Settings → <b>Set up your computer</b> and tap <b>Get a code</b>.</p>
+<p class="hint">In the Clean Crate app, on the Home page under <b>Get set up → Connect your computer</b>, tap <b>Get a code</b>.</p>
 <form method="post" action="/setup">
 <label for="code">Code from the app</label><input id="code" name="code" placeholder="ABC-123" autocomplete="off" required value="{{code}}">
 <label for="assets">Your DJ music folder</label><input id="assets" name="assets" value="{{assets}}">

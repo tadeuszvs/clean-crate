@@ -2555,6 +2555,7 @@
           build: function (box) { box.appendChild(btn('primary', 'Turn on sync', function () { $('sync-start').click(); setTimeout(render, 1500); })); } },
         { done: computerConnected(), title: 'Connect your computer', text: 'Install the Clean Crate Companion and open it. A setup page opens; type the code from here into it and pick your music folders.',
           build: function (box) {
+            box.appendChild(link('btn ghost', 'Download for Windows, Mac or Linux', 'get.html'));
             var code = el('p', 'code'); code.hidden = true; code.style.cssText = 'font-size:26px;letter-spacing:6px;margin:0';
             var st = el('span', 'hint');
             box.appendChild(btn('secondary', 'Get a code', function () { getPairCode(code, st); }));
