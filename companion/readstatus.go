@@ -8,6 +8,9 @@ package main
 //   offline  - Chrome on the laptop hasn't checked in (asleep, Chrome closed, companion can't reach it)
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -85,9 +88,43 @@ func readReport(items []map[string]any) map[string]any {
 	case st.State == "reading" && time.Since(st.At) < 8*time.Minute:
 		out["state"] = "reading"
 		out["say"] = "Reading " + what + " in the background…"
+	case time.Since(rn) > 10*time.Minute:
+		diagMu.Lock()
+		last := diagLast
+		diagMu.Unlock()
+		out["state"] = "failed"
+		out["say"] = "The read hasn’t started after " + fmt.Sprint(int(time.Since(rn).Minutes())) + " minutes, so something is holding it up."
+		if last != "" {
+			out["say"] = out["say"].(string) + " Last thing Chrome reported: " + last
+		}
+		out["say"] = out["say"].(string) + " Tap Read my libraries now to try again."
 	default:
 		out["state"] = "waiting"
-		out["say"] = "Ready. It starts once you’ve been away from the laptop for 3 minutes (no typing or mouse)."
+		out["say"] = "Queued. Starting in the background within a minute or two."
 	}
 	return out
+}
+
+var (
+	diagMu   sync.Mutex
+	diagLast string
+	diagAt   time.Time
+)
+
+// writeDiag keeps the last 300 extension notes in _Clean Crate/extension-diag.txt (newest last).
+func writeDiag(msg string) {
+	diagMu.Lock()
+	defer diagMu.Unlock()
+	diagLast, diagAt = msg, time.Now()
+	if cfg.Assets == "" || cfg.DryRun {
+		return
+	}
+	p := filepath.Join(cfg.Assets, "_Clean Crate", "extension-diag.txt")
+	b, _ := os.ReadFile(p)
+	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	lines = append(lines, time.Now().Format("01-02 15:04:05")+"  "+msg)
+	if len(lines) > 300 {
+		lines = lines[len(lines)-300:]
+	}
+	os.WriteFile(p, []byte(strings.TrimLeft(strings.Join(lines, "\n"), "\n")+"\n"), 0o644)
 }

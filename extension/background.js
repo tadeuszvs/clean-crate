@@ -213,8 +213,11 @@ function idleState() { return new Promise((r) => { try { chrome.idle.queryState(
 function progress(type, state, detail) {
   try { fetch(API + '/progress', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type, state, detail }) }).catch(() => {}); } catch (e) {}
 }
+// what the extension is doing and why it skipped things, written by the companion to
+// _Clean Crate/extension-diag.txt so problems can be seen instead of guessed (Dec 4)
+function diag(msg) { progress('diag', 'note', '[' + chrome.runtime.getManifest().version + '] ' + msg); }
 async function run() {
-  if (running && Date.now() - running < 15 * 60e3) return;
+  if (running && Date.now() - running < 15 * 60e3) { diag('run skipped: previous run still going since ' + new Date(running).toLocaleTimeString()); return; }
   running = Date.now();
   const log = [];
   try {
@@ -223,6 +226,7 @@ async function run() {
     const data = await r.json();
     if (selfUpdate(data)) return;
     const { todo = [] } = data;
+    diag('run start: ' + todo.length + ' to do (' + todo.slice(0, 6).map((t) => t.type).join(', ') + ')');
     // keep the computer from sleeping while there's work waiting (reads wait for him to step away; a
     // sleeping laptop would never do them). The screen can still turn off. Released when the list is empty.
     try { if (todo.length) chrome.power.requestKeepAwake('system'); else chrome.power.releaseKeepAwake(); } catch (e) {}
@@ -232,9 +236,9 @@ async function run() {
     for (const t of todo) {
       if (n >= PER_RUN) break;
       const site = (t.type === 'apple_add' || t.on === 'apple') ? 'apple' : t.type === 'cart_add' ? (t.store || 'store').toLowerCase() : t.type === 'free_download' ? 'free:' + t.id : 'soundcloud';
-      if (blocked.has(site)) continue;
+      if (blocked.has(site)) { diag('skip ' + t.type + ': ' + site + ' signed out this run'); continue; }
       const key = t.type + '|' + t.id, tr = tries[key] || { n: 0, at: 0 };
-      if (tr.n >= 3 && now - tr.at < 6 * 3600e3) { if (/^library_/.test(t.type)) progress(t.type, 'paused', ''); continue; }     // keeps failing: wait 6 hours
+      if (tr.n >= 3 && now - tr.at < 6 * 3600e3) { diag('skip ' + t.type + ': failed ' + tr.n + ' times, waiting'); if (/^library_/.test(t.type)) progress(t.type, 'paused', ''); continue; }     // keeps failing: wait 6 hours
       if (t.type === 'playlist_add') {
         const pk = t.on + '|' + t.playlist;
         if (made[pk]) t.exists = true;                                   // never create the same playlist twice
@@ -246,9 +250,11 @@ async function run() {
       // stalls the read there, the next try uses a visible window, only while he's away (Dec 4).
       const pl = planFor(t) || {};
       if (pl.bgFirst && !(bgFail[t.type] && now - bgFail[t.type] < 24 * 3600e3)) t.bg = true;
-      if (pl.window && !t.bg && (await idleState()) === 'active') { deferWin = true; continue; }
+      if (pl.window && !t.bg && (await idleState()) === 'active') { deferWin = true; diag('wait ' + t.type + ': needs a window, you are active'); continue; }
+      diag('start ' + t.type + (t.bg ? ' (background)' : '') + ': ' + (t.track || '').slice(0, 60));
       if (/^library_/.test(t.type)) progress(t.type, 'reading', t.list || '');
       const res = await doAction(t);
+      diag('done ' + t.type + ': ' + (res.ok ? 'ok' : 'failed: ' + res.reason) + (res.songs ? ' (' + res.songs.length + ' songs)' : ''));
       if (t.bg && /incomplete|did not load|no songs/.test(res.reason || '')) { bgFail[t.type] = now; res.reason += ' (in the background; next try in a visible window while you’re away)'; }
       if (t.bg && res.ok) delete bgFail[t.type];
       if (t.type === 'playlist_add') {
@@ -268,6 +274,7 @@ async function run() {
     const { history = [] } = await chrome.storage.local.get('history');
     await chrome.storage.local.set({ tries, made, waitPl, bgFail, last: { at: now, done: n, left: Math.max(0, todo.length - n) }, history: log.concat(history).slice(0, 40) });
   } catch (e) {
+    diag('run error: ' + String(e).slice(0, 200));
     await chrome.storage.local.set({ last: { at: Date.now(), error: /fetch/i.test(String(e)) ? 'The Clean Crate Companion isn’t running on this computer.' : String(e) } });
   } finally {
     running = 0;

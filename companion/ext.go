@@ -79,7 +79,11 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path == "/progress" {
 		var p struct{ Type, State, Detail string }
 		json.NewDecoder(r.Body).Decode(&p)
-		setReadState(p.Type, p.State, p.Detail)
+		if p.Type == "diag" {
+			writeDiag(p.Detail)
+		} else {
+			setReadState(p.Type, p.State, p.Detail)
+		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
 		return true
 	}
