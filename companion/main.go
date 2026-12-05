@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.62"
+const version = "companion-1.63"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -214,8 +214,15 @@ func slimRemoved(doc map[string]any) {
 		if !ok || i["deleted"] != true || str(i["kind"]) != "" || strings.HasPrefix(str(i["id"]), "__") {
 			continue
 		}
+		slim := false
 		for _, k := range []string{"sources", "best", "cover", "lead", "have", "candidates", "tags", "unofficialFree"} {
-			delete(i, k)
+			if _, ok := i[k]; ok {
+				delete(i, k)
+				slim = true
+			}
+		}
+		if slim { // newer stamp so open copies of the app take the slim version instead of sending theirs back
+			i["updatedAt"] = float64(time.Now().UnixMilli())
 		}
 	}
 }
