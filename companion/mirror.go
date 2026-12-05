@@ -252,7 +252,15 @@ func buildMirror(items []map[string]any) map[string]any {
 		}
 	}
 	for k, s := range scKeys {
-		if _, inApple := appleKeys[k]; inApple && useApple {
+		inApple := false
+		if _, ok := appleKeys[k]; ok {
+			inApple = true
+		} else if parts := strings.SplitN(s.T, " - ", 2); len(parts) == 2 { // "Song - Artist" uploads (Faneto)
+			_, a := appleKeys[keyOf(parts[1], parts[0])]
+			_, b := appleKeys[keyOf(parts[0], parts[1])]
+			inApple = a || b
+		}
+		if inApple && useApple {
 			unlike = append(unlike, map[string]any{"q": strings.Trim(s.A+" - "+s.T, " -"), "url": s.U})
 			continue
 		}
@@ -380,14 +388,21 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 			done["add"] = approve["add"]
 		}
 	}
-	if set(approve["unlike"]) && str(done["unlike"]) != str(approve["unlike"]) {
+	// (Dec 4) no approval needed any more: a SoundCloud like of a song that's in his Apple Music library is
+	// undone automatically, and only right after a fresh read of both (the check-before-changing rule).
+	// One he put back (Undo in the app) is never undone again.
+	anyRec := map[string]bool{}
+	for _, i := range items {
+		anyRec[str(i["id"])] = true
+	}
+	{
 		for _, x := range rep["unlike"].([]any) {
 			m := x.(map[string]any)
 			if str(m["url"]) == "" {
 				continue
 			}
 			id := mirrorID("lu", str(m["url"]))
-			if have[id] {
+			if have[id] || anyRec[id] {
 				continue
 			}
 			// hidden record: the song is in Apple Music; undo the SoundCloud like
@@ -395,7 +410,6 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 				"from": "library check (duplicate)", "saved": map[string]any{"apple": now, "appleNote": "already in Apple Music library"},
 				"unlike": true, "unlikeUrl": str(m["url"]), "updatedAt": now, "undone": nil}
 		}
-		done["unlike"] = approve["unlike"]
 	}
 	// he removed it from his library and it isn't downloaded: it leaves the crate (downloaded ones stay)
 	removed := map[string]removal{}

@@ -551,7 +551,7 @@ func TestLibraryMirror(t *testing.T) {
 	p := map[string]map[string]any{}
 	mirrorPatches(items, p)
 	for id := range p {
-		if id != "__mirror" {
+		if id != "__mirror" && !strings.HasPrefix(id, "lu") { // duplicate unlikes are automatic since Dec 4
 			t.Fatalf("acted without approval: %s", id)
 		}
 	}

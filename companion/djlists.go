@@ -148,8 +148,25 @@ func djListPatches(items []map[string]any, assetsHas func(string) bool, patches 
 			}
 		}
 	}
+	// songs he removed from a library himself stay out of the crate, even while still liked elsewhere
+	// (ORANGE SODA, Look At Me!, Dec 4); matched loosely so "(Prod. …)" tags don't slip past
+	removed := map[string]removal{}
+	loadJSON(removedPath(), &removed)
+	gone := func(k string) bool {
+		if _, ok := removed[k]; ok {
+			return true
+		}
+		a := strings.SplitN(k, "|", 2)
+		for rk := range removed {
+			b := strings.SplitN(rk, "|", 2)
+			if len(a) == 2 && len(b) == 2 && b[1] != "" && a[0] == b[0] && strings.HasPrefix(a[1], b[1]) {
+				return true
+			}
+		}
+		return false
+	}
 	for k, s := range songs {
-		if assetsHas(k) {
+		if assetsHas(k) || gone(k) {
 			continue
 		}
 		if i := have[k]; i != nil {

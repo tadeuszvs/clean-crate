@@ -2040,12 +2040,12 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
   var MIRROR_SECTIONS = [
     { key: 'get', title: 'In your libraries, not in your folders', act: 'Add to my crate to download', what: 'They go into To get, like any crate song.' },
     { key: 'add', title: 'In your folders, not in any library', act: 'Add to Apple Music', what: 'Only the exact song and version; songs Apple Music doesn’t have stay listed.' },
-    { key: 'unlike', title: 'In Apple Music and liked on SoundCloud', act: 'Unlike on SoundCloud', what: 'Apple Music is your preferred library, so the SoundCloud like is the extra copy.' }
+    { key: 'unlike', auto: true, title: 'In Apple Music and liked on SoundCloud', act: 'Unlike on SoundCloud', what: 'Apple Music is your preferred library, so the SoundCloud like is the extra copy. These are unliked automatically right after a library read.' }
   ];
   function mirrorPending(m) {
     if (!m || !m.counts) return 0;
     var a = m.approve || {}, n = 0;
-    MIRROR_SECTIONS.forEach(function (s) { if (!a[s.key]) n += m.counts[s.key] || 0; });
+    MIRROR_SECTIONS.forEach(function (s) { if (!a[s.key] && !s.auto) n += m.counts[s.key] || 0; });
     return n;
   }
   // Undo an approved library-check batch: whatever hasn't happened yet is taken back (not downloaded,
@@ -2086,7 +2086,10 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
       (m[sec.key] || []).slice(0, 400).forEach(function (x) { var li = document.createElement('li'); var t = document.createElement('span'); t.textContent = x.q + (x.from ? ' · ' + x.from : ''); li.appendChild(t); ul.appendChild(li); });
       wrap.appendChild(ul);
       var row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '8px';
-      if (a[sec.key]) {
+      if (sec.auto) {
+        var d0 = document.createElement('span'); d0.className = 'hint'; d0.textContent = 'Happening automatically (after each library read).'; row.appendChild(d0);
+      }
+      else if (a[sec.key]) {
         var d = document.createElement('span'); d.className = 'hint'; d.textContent = 'Approved ' + mirAgo(a[sec.key]) + ' \u2014 being done while the laptop is on.'; row.appendChild(d);
         var u = document.createElement('button'); u.className = 'ghost'; u.type = 'button'; u.textContent = 'Undo';
         u.addEventListener('click', function () { var res = undoMirror(sec.key); mirUndoMsg = 'Undone: ' + res.undone + ' taken back' + (res.kept ? ', ' + res.kept + ' already done stay as they are.' : '.'); renderMirror(); });
