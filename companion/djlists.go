@@ -69,7 +69,8 @@ func djPlaylistTodos(items []map[string]any) []todo {
 	var out []todo
 	for _, n := range c.Apple {
 		u := urls[strings.ToLower(n)]
-		if u == "" || !snapDue(plSnapName(n)) {
+		// due once a day, or after a "Read my libraries now" tap
+		if u == "" || !(snapDue(plSnapName(n)) || snapTime(plSnapName(n)).Before(readNowAt(items))) {
 			continue
 		}
 		out = append(out, todo{Type: "library_playlist", ID: "__pl:" + n, Track: n + " (read only)", On: "apple", List: n, URL: u})
