@@ -322,7 +322,7 @@ async function ccReadApplePlaylist() {
   const txt = (r, sels) => { for (const q of sels) { const e = r.querySelector(q); if (e && (e.innerText || '').trim()) return e.innerText.trim(); } return ''; };
   const sc = document.querySelector('div.scrollable-container') || document.scrollingElement;
   const seen = new Map();
-  let still = 0;
+  let still = 0, lastNew = Date.now();
   const t0 = Date.now();
   sc.scrollTop = 0; await sleep(600);
   while (Date.now() - t0 < 540e3) {
@@ -335,8 +335,10 @@ async function ccReadApplePlaylist() {
     window.__ccProgress = seen.size;
     const end = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 10;
     still = seen.size === before ? still + 1 : 0;
-    if (end && still > 4) break;
-    if (!end && still > 40) break;
+    if (seen.size > before) lastNew = Date.now();
+    // Apple loads long playlists 100 songs at a time: at the bottom, wait for the next batch (Dec 4: 108 → 100)
+    if (end && Date.now() - lastNew > 6000) break;
+    if (!end && Date.now() - lastNew > 45000) break;
     sc.scrollTop += Math.max(400, Math.floor(sc.clientHeight * 0.8)); sc.dispatchEvent(new Event('scroll'));
     await sleep(300);
   }
