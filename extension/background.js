@@ -77,6 +77,22 @@ function doAction(t) {
 
 // Apple Music only draws its song buttons on screen, not in background tabs: open it in a small
 // window at the bottom-right corner that doesn't take focus, and close it right after.
+// Leftovers (Dec 4): if Chrome ever stops the extension partway, the tabs and windows it opened stay
+// open. Each run starts by closing any of Clean Crate's own that are still around.
+async function rememberWin(id) { const { ccWins = [] } = await chrome.storage.local.get('ccWins'); ccWins.push(id); await chrome.storage.local.set({ ccWins: ccWins.slice(-20) }); }
+async function cleanLeftovers() {
+  try {
+    const { ccWins = [] } = await chrome.storage.local.get('ccWins');
+    for (const id of ccWins) await chrome.windows.remove(id).catch(() => {});
+    await chrome.storage.local.set({ ccWins: [] });
+    const { workWinId } = await chrome.storage.local.get('workWinId');
+    if (workWinId) {
+      const note = chrome.runtime.getURL('working.html');
+      const tabs = await chrome.tabs.query({ windowId: workWinId }).catch(() => []);
+      for (const t of tabs) if ((t.url || t.pendingUrl || '') !== note) await chrome.tabs.remove(t.id).catch(() => {});
+    }
+  } catch (e) {}
+}
 function openWindow(url) {
   return new Promise((resolve, reject) => {
     chrome.windows.getLastFocused((last) => {
@@ -86,6 +102,7 @@ function openWindow(url) {
       chrome.windows.create({ url, type: 'popup', focused: false, width: W, height: H, left, top }, (win) => {
         if (chrome.runtime.lastError || !win || !win.tabs || !win.tabs[0]) return reject(new Error('could not open window'));
         const tabId = win.tabs[0].id;
+        rememberWin(win.id);
         const timer = setTimeout(() => { chrome.tabs.onUpdated.removeListener(l); resolve(tabId); }, 30000);
         function l(id, info) { if (id === tabId && info.status === 'complete') { clearTimeout(timer); chrome.tabs.onUpdated.removeListener(l); resolve(tabId); } }
         chrome.tabs.onUpdated.addListener(l);
@@ -248,6 +265,7 @@ function diag(msg) { progress('diag', 'note', '[' + chrome.runtime.getManifest()
 async function run() {
   if (running && Date.now() - running < 40 * 60e3) { diag('run skipped: previous run still going since ' + new Date(running).toLocaleTimeString()); return; }
   running = Date.now();
+  await cleanLeftovers();
   const log = [];
   try {
     const r = await fetch(API + '/todo');
