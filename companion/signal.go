@@ -55,7 +55,52 @@ func signalLoop() {
 				sigMu.Unlock()
 			}
 		}
-		time.Sleep(4 * time.Second)
+		postStatus(cl, u)
+		time.Sleep(3 * time.Second)
+	}
+}
+
+// postStatus (Dec 5): a small note for the app (is a read queued, running, done; when each library was last
+// read), sent only when it changes (and every 30 s while a read is pending), so the button is never stale.
+var (
+	lastLive     string
+	lastLiveSent time.Time
+)
+
+func liveStatus() map[string]any {
+	mu.Lock()
+	items := currentItems
+	mu.Unlock()
+	ms := func(t time.Time) int64 {
+		if t.IsZero() {
+			return 0
+		}
+		return t.UnixMilli()
+	}
+	out := map[string]any{"apple": ms(snapTime("apple")), "sc": ms(snapTime("sc"))}
+	if rr := readReport(items); rr != nil {
+		out["reading"] = rr
+		out["tap"] = ms(readNowAt(items))
+	}
+	return out
+}
+
+func postStatus(cl *http.Client, u string) {
+	st := liveStatus()
+	b, _ := json.Marshal(st)
+	_, pending := st["reading"]
+	if string(b) == lastLive && (!pending || time.Since(lastLiveSent) < 30*time.Second) {
+		return
+	}
+	st["at"] = time.Now().UnixMilli()
+	full, _ := json.Marshal(st)
+	resp, err := cl.Post(u, "application/json", strings.NewReader(string(full)))
+	if err != nil {
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode == 200 {
+		lastLive, lastLiveSent = string(b), time.Now()
 	}
 }
 

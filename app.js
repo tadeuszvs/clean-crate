@@ -583,10 +583,7 @@
     var last = 0;
     setInterval(function () {
       if (remote.mode !== 'kv' || document.hidden) return;
-      var P = prefs(), m = mirrorRec() || {};
-      var readAt = Math.min(m.apple && m.apple.at ? Date.parse(m.apple.at) : 0, m.sc && m.sc.at ? Date.parse(m.sc.at) : 0);
-      var pending = (+P.readNowAt || 0) > readAt && (+P.readStopAt || 0) < (+P.readNowAt || 0);
-      if (Date.now() - last < (pending ? 5000 : 60000)) return;
+      if (Date.now() - last < 60000) return; // the read status itself comes from pollLive every 3 s
       last = Date.now();
       kvPull().then(function () { try { renderSideMe(); if (typeof renderDJLists === 'function' && !$('view-home').hidden) renderDJLists(); } catch (e) {} });
     }, 2500);
@@ -2878,29 +2875,60 @@
   };
   // "Read my libraries now": after cleaning a library by hand. The next idle moment reads both libraries;
   // nothing in them is changed until that fresh read is in.
+  /* Read status (Dec 5): the companion posts a small note to the helper's /signal (queued, reading, done, and
+     when each library was last read), so the button follows the real read within a few seconds instead of
+     waiting for the whole crate to sync. */
+  var liveStat = null, livePolled = 0;
+  function readTimes() {
+    var m = mirrorRec() || {}, ls = liveStat || {};
+    var fromCrate = Math.min(m.apple && m.apple.at ? Date.parse(m.apple.at) : 0, m.sc && m.sc.at ? Date.parse(m.sc.at) : 0);
+    return Math.max(fromCrate || 0, Math.min(+ls.apple || 0, +ls.sc || 0));
+  }
+  function readPending() {
+    var P = prefs(), at = +P.readNowAt || 0;
+    return !!(at && at > readTimes() && (+P.readStopAt || 0) < at);
+  }
+  function pollLive() {
+    if (remote.mode !== 'kv' || !remote.key) return;
+    livePolled = Date.now();
+    var was = readPending();
+    fetch(Core.HELPER + 'signal?key=' + encodeURIComponent(remote.key), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      liveStat = j && j.status ? j.status : null;
+      var now = readPending();
+      try { renderSideMe(); if (typeof renderDJLists === 'function' && !$('view-home').hidden) renderDJLists(); } catch (e) {}
+      if (was && !now) kvPull().then(function () { try { renderSideMe(); } catch (e) {} }); // read finished: fetch the results
+    }).catch(function () {});
+  }
+  setInterval(function () {
+    if (document.hidden) return;
+    if (Date.now() - livePolled >= (readPending() ? 3000 : 60000)) pollLive();
+  }, 1000);
+  setTimeout(pollLive, 800);
   function readNowBtn() {
-    var P = prefs(), at = +P.readNowAt || 0, stopAt = +P.readStopAt || 0, m = mirrorRec() || {}, rd = m.reading;
-    var readAt = Math.min(m.apple && m.apple.at ? Date.parse(m.apple.at) : 0, m.sc && m.sc.at ? Date.parse(m.sc.at) : 0);
-    var pending = at && at > readAt && stopAt < at;
-    var wrap = el('div', 'read-now' + (rd ? ' rn-' + rd.state : ''));
+    var P = prefs(), at = +P.readNowAt || 0, stopAt = +P.readStopAt || 0, m = mirrorRec() || {}, ls = liveStat || {};
+    var readAt = readTimes(), pending = readPending();
+    // the computer's note counts only when it is about this tap
+    var rd = ls.reading && +ls.tap >= at - 5000 ? ls.reading : (m.reading && m.reading.since && Date.parse(m.reading.since) >= at - 5000 ? m.reading : null);
     var bad = rd && (rd.state === 'failed' || rd.state === 'offline');
-    var busy = pending && !bad;
-    var b = el('button', 'ghost' + (busy ? ' busy' : ''), busy ? (rd && rd.state === 'reading' ? 'Reading library…' : 'Read queued…') : 'Read my libraries now'); b.type = 'button';
+    var busy = pending && !bad, reading = rd && rd.state === 'reading';
+    var wrap = el('div', 'read-now' + (rd ? ' rn-' + rd.state : ''));
+    var b = el('button', 'ghost' + (busy ? ' busy' : ''), busy ? (reading ? 'Reading library…' : 'Read queued…') : 'Read my libraries now'); b.type = 'button';
     if (busy) { b.disabled = true; b.setAttribute('aria-busy', 'true'); b.insertBefore(el('span', 'spin'), b.firstChild); }
-    else b.addEventListener('click', function () { setPrefs({ readNowAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); });
+    else b.addEventListener('click', function () { setPrefs({ readNowAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); setTimeout(pollLive, 2500); });
     wrap.appendChild(b);
-    if (pending) { // Stop (Dec 4): ends a queued or running read
+    if (busy) {
       var stop = el('button', 'linkish', 'Stop'); stop.type = 'button';
-      stop.addEventListener('click', function () { setPrefs({ readStopAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); });
+      stop.addEventListener('click', function () { setPrefs({ readStopAt: Date.now() }); renderSideMe(); if (typeof renderDJLists === 'function') renderDJLists(); setTimeout(pollLive, 2500); });
       wrap.appendChild(stop);
-      var say = rd && rd.say ? rd.say : 'Queued. Starting in a few seconds…';
-      if (!rd && Date.now() - at > 90000) say = 'Queued, but your computer hasn’t confirmed it yet. Check that the laptop is awake and Chrome is open.';
-      wrap.appendChild(el('p', 'hint' + (bad ? ' warn' : ''), say));
-    } else if (stopAt && stopAt > at - 1 && stopAt > readAt) {
-      wrap.appendChild(el('p', 'hint', 'Stopped. Nothing is being read. Tap again whenever you like.'));
-    } else if (readAt) {
-      wrap.appendChild(el('p', 'hint', 'Last read ' + new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.'));
     }
+    var age = Date.now() - at, say;
+    if (pending && rd) say = rd.say;
+    else if (pending && age < 20000) say = 'Sending the request to your computer…';
+    else if (pending && age < 90000) say = 'Waiting for your computer to pick it up…';
+    else if (pending) say = 'Your computer hasn’t picked this up. Check that the laptop is awake and Chrome is open, or tap Stop.';
+    else if (stopAt && stopAt > at - 1 && stopAt > readAt) say = 'Stopped. Nothing is being read. Tap again whenever you like.';
+    else if (readAt) say = (at && readAt > at && Date.now() - readAt < 10 * 60000 ? 'Done. ' : '') + 'Last read ' + new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
+    if (say) wrap.appendChild(el('p', 'hint' + (bad || (pending && !rd && age >= 90000) ? ' warn' : ''), say));
     return wrap;
   }
   setInterval(renderSideMe, 6000); setTimeout(renderSideMe, 300); setTimeout(renderSideMe, 2500);

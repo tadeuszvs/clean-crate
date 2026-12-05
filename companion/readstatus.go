@@ -97,6 +97,10 @@ func readReport(items []map[string]any) map[string]any {
 			out["say"] = "Reading " + what + " in the background… " + n + " songs so far"
 			out["n"] = n
 		}
+	case st.State == "read" && st.At.After(rn) && time.Since(st.At) < 3*time.Minute:
+		// one library done, the next one starting (no "queued" flash in between)
+		out["state"] = "reading"
+		out["say"] = "Finished " + what + ". Reading the next one…"
 	case time.Since(rn) > 10*time.Minute:
 		diagMu.Lock()
 		last := diagLast

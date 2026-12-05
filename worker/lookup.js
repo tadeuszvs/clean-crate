@@ -29,7 +29,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
     const url = new URL(request.url);
     if (url.pathname === '/sync') return sync(request, url, env, cors);
-    if (url.pathname === '/signal') return signal(url, env, cors);
+    if (url.pathname === '/signal') return signal(url, env, cors, request);
     if (url.pathname === '/pair/new' || url.pathname === '/pair/claim') return pair(request, url, env, cors);
     if (url.pathname === '/suggest') return suggest(url, ctx, cors);
     if (url.pathname === '/crate/lookup' && request.method === 'POST') return crateLookupRoute(url, env, ctx, cors);
@@ -207,14 +207,24 @@ async function sync(request, url, env, cors) {
 
 // A tiny "anything new?" check for the companion (Dec 4): just the time of his last "Read my libraries now"
 // tap, so the companion can check every few seconds without downloading the whole crate.
-async function signal(url, env, cors) {
+async function signal(url, env, cors, request) {
   if (!env.CRATE) return json({ error: 'Sync storage is not set up' }, 503, cors);
   const key = url.searchParams.get('key') || '';
   if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const id = 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-  const meta = await kvJson(env, 'meta:' + id.slice(6), null); // tiny record, no crate parsing
-  return json({ readNowAt: (meta && meta.readNowAt) || 0, readStopAt: (meta && meta.readStopAt) || 0, savedAt: (meta && meta.savedAt) || '' }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  // Dec 5: the companion also posts a small "where the read stands" note here, so the app shows Reading… and
+  // Done within seconds instead of waiting for a whole-crate save.
+  const statId = 'rstat:' + id.slice(6);
+  if (request && request.method === 'POST') {
+    const body = await request.text();
+    if (body.length > 4096) return json({ error: 'Too large' }, 413, cors);
+    try { JSON.parse(body); } catch (e) { return json({ error: 'Not JSON' }, 400, cors); }
+    await env.CRATE.put(statId, body);
+    return json({ ok: true }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  }
+  const [meta, status] = await Promise.all([kvJson(env, 'meta:' + id.slice(6), null), kvJson(env, statId, null)]); // tiny records, no crate parsing
+  return json({ readNowAt: (meta && meta.readNowAt) || 0, readStopAt: (meta && meta.readStopAt) || 0, savedAt: (meta && meta.savedAt) || '', status }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /* ---------------- pairing a computer: a short code instead of a long private link ---------------- */
