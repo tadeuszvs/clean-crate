@@ -254,7 +254,7 @@ async function run() {
     if (!r.ok) throw new Error('companion ' + r.status);
     const data = await r.json();
     if (selfUpdate(data)) return;
-    const { todo = [] } = data;
+    const todo = Array.isArray(data.todo) ? data.todo : []; // the companion sends null when there's nothing to do
     diag('run start: ' + todo.length + ' to do (' + todo.slice(0, 6).map((t) => t.type).join(', ') + ')');
     // keep the computer from sleeping while there's work waiting (reads wait for him to step away; a
     // sleeping laptop would never do them). The screen can still turn off. Released when the list is empty.

@@ -310,6 +310,8 @@ func mirrorPatches(items []map[string]any, patches map[string]map[string]any) {
 	rep["counts"].(map[string]any)["get"] = float64(rep["counts"].(map[string]any)["get"].(int))
 	if rr := readReport(items); rr != nil {
 		rep["reading"] = rr
+	} else {
+		rep["reading"] = nil // clear it: the saved record keeps fields that aren't overwritten
 	}
 	if lastAssetsHas != nil {
 		djListPatches(items, lastAssetsHas, patches)
