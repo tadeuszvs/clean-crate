@@ -93,6 +93,7 @@ func buildTodo(items []map[string]any) []todo {
 	gctx := newGenreCtx(items)
 	plan := &plPlan{approvals: playlistApprovals()}
 	defer plan.write()
+	defer rhythmTick()
 	undoneAdds := undoneAddSet() // songs he had taken back out of a Clean Crate playlist: never added again
 	for _, i := range items {
 		id, q := str(i["id"]), str(i["q"])

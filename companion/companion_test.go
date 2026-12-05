@@ -1122,3 +1122,19 @@ func TestStrongCluesOnlyForMoves(t *testing.T) {
 		t.Fatal("his folder is a strong clue")
 	}
 }
+
+func TestGenreLearnsFromCorrections(t *testing.T) {
+	g := &genreCtx{byKey: map[string]rbInfo{}, artist: map[string]map[string]int{}, djFolder: map[string]string{}, override: map[string]string{normText("Doja Cat - Juicy"): "Jungle"}}
+	g.learn(map[string]string{"Doja Cat - Juicy": "Jungle"})
+	if p := g.playlistFor(map[string]any{"q": "Doja Cat - Juicy"}); p != "Clean Crate · Jungle" {
+		t.Fatalf("override: %s", p)
+	}
+	if p := g.playlistFor(map[string]any{"q": "Doja Cat - Other Song"}); p != "Clean Crate · Jungle" {
+		t.Fatalf("learned from correction: %s", p)
+	}
+	// half-time reading of a jungle tempo
+	g2 := &genreCtx{byKey: map[string]rbInfo{}, artist: map[string]map[string]int{}, override: map[string]string{}}
+	if p := g2.playlistFor(map[string]any{"q": "X - Y", "bpm": 86.0, "genre": "Bass House"}); p != "Clean Crate · DnB" {
+		t.Fatalf("half time: %s", p)
+	}
+}

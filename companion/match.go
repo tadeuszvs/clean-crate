@@ -209,10 +209,16 @@ func folderFor(i map[string]any, file string, exists func(string) bool) string {
 			return g.folder
 		}
 	}
-	b := bpm(file)
+	rh := analyzeRhythm(file)
+	b := rh.BPM
 	switch {
-	case b > 0 && ((b >= 165 && b <= 180) || (b >= 112 && b <= 118)):
+	case b >= 160 || (b > 0 && b <= 95): // 170 jungle/DnB often reads as 85
+		if rh.Breaks >= rhythmCalibration().BreaksJungle {
+			return "Jungle417"
+		}
 		return "DnB"
+	case b > 145 && rh.Breaks >= rhythmCalibration().BreaksJungle:
+		return "Jungle417" // breaks between UKG and DnB speed
 	case b >= 118 && b < 128:
 		return "House"
 	}

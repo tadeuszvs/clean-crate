@@ -22,8 +22,8 @@ type genreCtx struct {
 }
 
 type rbInfo struct {
-	folder, tag string
-	bpm         float64
+	folder, tag, path string
+	bpm               float64
 }
 
 var folderGenre = []struct{ re, name string }{
@@ -66,6 +66,8 @@ func genreOfTag(t string) string {
 	return ""
 }
 
+var remixerRe = mustRe(`\(([^()]+?)\s+(remix|flip|bootleg|edit|vip)\)`)
+
 func artistNorm(a string) string {
 	a = strings.ToLower(a)
 	for _, sep := range []string{" feat", " ft.", " ft ", ",", " x ", " & ", " and "} {
@@ -78,10 +80,10 @@ func artistNorm(a string) string {
 
 func newGenreCtx(items []map[string]any) *genreCtx {
 	c := &genreCtx{byKey: map[string]rbInfo{}, artist: map[string]map[string]int{}, djFolder: map[string]string{}, override: map[string]string{}}
+	var rawOverrides map[string]string
 	if cfg.Assets != "" {
-		var o map[string]string
-		loadJSON(filepath.Join(cfg.Assets, "_Clean Crate", "playlist-overrides.json"), &o)
-		for k, v := range o {
+		loadJSON(filepath.Join(cfg.Assets, "_Clean Crate", "playlist-overrides.json"), &rawOverrides)
+		for k, v := range rawOverrides {
 			c.override[normText(k)] = v
 		}
 	}
@@ -108,7 +110,7 @@ func newGenreCtx(items []map[string]any) *genreCtx {
 			if len(arr) > 6 {
 				tag = str(arr[6])
 			}
-			info := rbInfo{folder: folder, tag: tag, bpm: num(arr[1])}
+			info := rbInfo{folder: folder, tag: tag, bpm: num(arr[1]), path: str(arr[5])}
 			c.byKey[keyOf(str(arr[3]), str(arr[4]))] = info
 			c.djFolder[strings.ToLower(filepath.Base(p))] = genreOfFolder(folder)
 			g := genreOfFolder(folder)
@@ -123,6 +125,7 @@ func newGenreCtx(items []map[string]any) *genreCtx {
 			count(itemArtist(i), genreOfFolder(strings.SplitN(strings.ReplaceAll(lf, "\\", "/"), "/", 2)[0]))
 		}
 	}
+	c.learn(rawOverrides)
 	return c
 }
 
@@ -201,22 +204,49 @@ func (c *genreCtx) playlistFor(i map[string]any) string {
 			return pick(best)
 		}
 	}
-	// 5. BPM — only for songs that look like dance music (a dance label, or an artist he has in his
-	//    dance folders); an unlabeled rap song shouldn't be guessed from its tempo
+	// 5. tempo — only for songs that look like dance music (a dance label, or an artist he has in his
+	//    dance folders); an unlabeled rap song shouldn't be guessed from its tempo.
+	//    Dec 5: a reading of 85–95 is half of jungle/DnB tempo; chopped breaks (the breakbeat score from
+	//    the file itself) mark jungle, even between UKG and DnB speed (Doja Cat "Juicy" was in UKG).
 	bpm := num(i["bpm"])
-	if label == "" && c.artist[artistNorm(itemArtist(i))] == nil {
+	dance := label != "" || c.artist[artistNorm(itemArtist(i))] != nil
+	var rh rhythm
+	if p := c.filePath(i, info, hasRB); p != "" {
+		rh = rhythmFor(p)
+		dance = dance || rh.Breaks > 0
+	}
+	if !dance {
 		bpm = 0
 	}
 	if bpm == 0 && hasRB {
 		bpm = info.bpm
 	}
+	if bpm == 0 && dance {
+		bpm = rh.BPM
+	}
+	if bpm >= 80 && bpm <= 95 {
+		bpm *= 2
+	}
+	breaks := rh.Breaks >= rhythmCalibration().BreaksJungle
+	jungleTag := strings.Contains(strings.ToLower(str(i["genre"])+" "+strings.Join(tags, " ")), "jungle") || strings.Contains(strings.ToLower(str(i["genre"])), "breakbeat")
 	switch {
-	case bpm >= 160 && bpm <= 180:
-		if strings.Contains(strings.ToLower(str(i["genre"])), "jungle") {
+	case bpm >= 160 && bpm <= 185:
+		if breaks || jungleTag {
 			return pick("Jungle")
 		}
 		return pick("DnB")
+	case bpm > 145 && bpm < 160:
+		if breaks || jungleTag {
+			return pick("Jungle")
+		}
+		if label != "" {
+			return pick(label)
+		}
+		return pick("DnB")
 	case bpm >= 129 && bpm <= 145:
+		if jungleTag || (rh.Breaks >= rhythmCalibration().BreaksJungle+0.15) {
+			return pick("Jungle") // breakbeat at garage speed: clearly chopped breaks, not 2-step
+		}
 		return pick("UKG")
 	case bpm >= 115 && bpm < 129:
 		if label == "UKG" {
@@ -226,4 +256,38 @@ func (c *genreCtx) playlistFor(i map[string]any) string {
 	}
 	// 6. the store's / SoundCloud's dance label
 	return pick(label)
+}
+
+// filePath: the song's file on this computer, from his folders or his DJ software.
+func (c *genreCtx) filePath(i map[string]any, info rbInfo, hasRB bool) string {
+	if lf := str(i["libraryFile"]); lf != "" && cfg.Assets != "" {
+		return filepath.Join(cfg.Assets, filepath.FromSlash(strings.ReplaceAll(lf, "\\", "/")))
+	}
+	if hasRB && info.path != "" && !strings.Contains(info.path, "://") {
+		return filepath.FromSlash(strings.TrimPrefix(strings.ReplaceAll(info.path, "\\", "/"), "file://localhost/"))
+	}
+	return ""
+}
+
+// learn: his corrections teach (Dec 5). Each "Artist - Title": "Genre" counts 3 times for the artist and
+// for any remixer, so similar songs follow his call instead of the rule that got it wrong.
+func (c *genreCtx) learn(raw map[string]string) {
+	add := func(artist, g string) {
+		a := artistNorm(artist)
+		if a == "" || g == "" {
+			return
+		}
+		if c.artist[a] == nil {
+			c.artist[a] = map[string]int{}
+		}
+		c.artist[a][g] += 3
+	}
+	for k, g := range raw {
+		if j := strings.Index(k, " - "); j > 0 {
+			add(k[:j], g)
+		}
+		if m := remixerRe.FindStringSubmatch(strings.ToLower(k)); m != nil {
+			add(m[1], g)
+		}
+	}
 }

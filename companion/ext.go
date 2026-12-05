@@ -6,8 +6,8 @@ package main
 // Only requests from a browser extension are accepted (web pages can't fake their Origin).
 
 import (
-	"fmt"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
