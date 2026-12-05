@@ -18,6 +18,7 @@ type genreCtx struct {
 	byKey    map[string]rbInfo         // song key -> what his DJ software knows
 	artist   map[string]map[string]int // artist -> genre -> count (from his folders)
 	djFolder map[string]string         // file base name (lower) -> folder genre
+	override map[string]string         // his corrections
 }
 
 type rbInfo struct {
@@ -76,7 +77,14 @@ func artistNorm(a string) string {
 }
 
 func newGenreCtx(items []map[string]any) *genreCtx {
-	c := &genreCtx{byKey: map[string]rbInfo{}, artist: map[string]map[string]int{}, djFolder: map[string]string{}}
+	c := &genreCtx{byKey: map[string]rbInfo{}, artist: map[string]map[string]int{}, djFolder: map[string]string{}, override: map[string]string{}}
+	if cfg.Assets != "" {
+		var o map[string]string
+		loadJSON(filepath.Join(cfg.Assets, "_Clean Crate", "playlist-overrides.json"), &o)
+		for k, v := range o {
+			c.override[normText(k)] = v
+		}
+	}
 	count := func(artist, g string) {
 		if artist == "" || g == "" {
 			return
@@ -125,6 +133,10 @@ func (c *genreCtx) playlistFor(i map[string]any) string {
 		}
 		return "Clean Crate · " + g
 	}
+	// 0. his own corrections (playlist-overrides.json: "artist - title": "DnB")
+	if g := c.override[normText(str(i["q"]))]; g != "" {
+		return pick(g)
+	}
 	// 1. his folder
 	if lf := str(i["libraryFile"]); lf != "" {
 		if g := genreOfFolder(strings.SplitN(strings.ReplaceAll(lf, "\\", "/"), "/", 2)[0]); g != "" {
@@ -166,8 +178,12 @@ func (c *genreCtx) playlistFor(i map[string]any) string {
 			return pick(best)
 		}
 	}
-	// 5. BPM (dance music only reaches here)
+	// 5. BPM — only for songs that look like dance music (a dance label, or an artist he has in his
+	//    dance folders); an unlabeled rap song shouldn't be guessed from its tempo
 	bpm := num(i["bpm"])
+	if label == "" && c.artist[artistNorm(itemArtist(i))] == nil {
+		bpm = 0
+	}
 	if bpm == 0 && hasRB {
 		bpm = info.bpm
 	}
