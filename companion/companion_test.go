@@ -183,7 +183,7 @@ func TestTodo(t *testing.T) {
 	appleCache = map[string]string{normText("B - Like Me"): ""}
 	os.MkdirAll(filepath.Join(root, "_Clean Crate"), 0o755)
 	os.WriteFile(filepath.Join(root, "_Clean Crate", "playlists.json"), []byte(`{"apple":{"UKG":["Done - Already"]}}`), 0o644)
-	os.WriteFile(filepath.Join(root, "_Clean Crate", "playlist-plan-approved.txt"), []byte("ok"), 0o644)
+	os.WriteFile(filepath.Join(root, "_Clean Crate", "playlist-plan-approved.txt"), []byte("*\n"), 0o644)
 	items := []map[string]any{
 		{"id": "__prefs", "kind": "prefs", "deleted": true, "prefs": map[string]any{"playlists": true}},
 		{"id": "a", "q": "A - Add Me", "save": map[string]any{"apple": "https://music.apple.com/us/song/1"}, "genre": "uk garage"},

@@ -17,16 +17,38 @@ import (
 type plMove struct{ On, From, To, Track string }
 
 type plPlan struct {
-	approved    bool
+	approvals   map[string]bool
 	adds, moves []plMove
 }
 
-func playlistPlanApproved() bool {
+// playlist-plan-approved.txt: one approved change per line, "on|Clean Crate · Genre|Artist - Title"
+// (on = sc or apple). Only those go ahead; anything new waits for the next review. A line "*" approves
+// everything (for later, once the rules are trusted).
+func playlistApprovals() map[string]bool {
+	out := map[string]bool{}
 	if cfg.Assets == "" {
-		return true
+		out["*"] = true
+		return out
 	}
-	_, err := os.Stat(filepath.Join(cfg.Assets, "_Clean Crate", "playlist-plan-approved.txt"))
-	return err == nil
+	b, err := os.ReadFile(filepath.Join(cfg.Assets, "_Clean Crate", "playlist-plan-approved.txt"))
+	if err != nil {
+		return out
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		if l == "*" {
+			out["*"] = true
+			continue
+		}
+		if p := strings.SplitN(l, "|", 3); len(p) == 3 {
+			out[p[0]+"|"+p[1]+"|"+normText(p[2])] = true
+		}
+	}
+	return out
+}
+
+func (p *plPlan) ok(on, list, track string) bool {
+	return p.approvals["*"] || p.approvals[on+"|"+list+"|"+normText(track)]
 }
 
 func dedupe(l []plMove) []plMove {
@@ -50,10 +72,7 @@ func (p *plPlan) write() {
 	plat := map[string]string{"sc": "SoundCloud", "apple": "Apple Music"}
 	short := func(s string) string { return strings.TrimPrefix(s, "Clean Crate · ") }
 	var b strings.Builder
-	state := "WAITING FOR YOUR OK: nothing below has been done yet."
-	if p.approved {
-		state = "Approved: these happen in the background."
-	}
+	state := "Lines marked [ok] are approved and happen in the background; the rest wait for your OK."
 	fmt.Fprintf(&b, "Clean Crate genre playlists: plan\n%s\n\n", state)
 	var mv []string
 	for _, m := range p.moves {
@@ -61,14 +80,22 @@ func (p *plPlan) write() {
 		if m.On == "apple" {
 			note = "  (Apple: added to the new one; take it out of the old one by hand)"
 		}
-		mv = append(mv, fmt.Sprintf("  %s: %s  —  %s → %s%s", plat[m.On], m.Track, short(m.From), short(m.To), note))
+		mark := "      "
+		if p.ok(m.On, m.To, m.Track) {
+			mark = "[ok]  "
+		}
+		mv = append(mv, fmt.Sprintf("  %s%s: %s  —  %s → %s%s", mark, plat[m.On], m.Track, short(m.From), short(m.To), note))
 	}
 	sort.Strings(mv)
 	fmt.Fprintf(&b, "MOVES (%d)\n%s\n\n", len(mv), strings.Join(mv, "\n"))
 	by := map[string][]string{}
 	for _, a := range p.adds {
 		k := plat[a.On] + " · " + short(a.To)
-		by[k] = append(by[k], a.Track)
+		mark := ""
+		if p.ok(a.On, a.To, a.Track) {
+			mark = "[ok] "
+		}
+		by[k] = append(by[k], mark+a.Track)
 	}
 	var keys []string
 	for k := range by {

@@ -91,7 +91,7 @@ func buildTodo(items []map[string]any) []todo {
 	}
 	inPreferred := preferredIndex(items, appleSongs, appleFirst)
 	gctx := newGenreCtx(items)
-	plan := &plPlan{approved: playlistPlanApproved()}
+	plan := &plPlan{approvals: playlistApprovals()}
 	defer plan.write()
 	undoneAdds := undoneAddSet() // songs he had taken back out of a Clean Crate playlist: never added again
 	for _, i := range items {
@@ -214,7 +214,7 @@ func buildTodo(items []map[string]any) []todo {
 						continue
 					}
 					plan.moves = append(plan.moves, plMove{On: on, From: parts[1], To: pl, Track: q})
-					if plan.approved && on == "sc" {
+					if plan.ok(on, pl, q) && on == "sc" {
 						if u := songURL(i, "sc"); u != "" {
 							out = append(out, todo{Type: "playlist_remove", ID: "mv:" + on + ":" + normText(parts[1]) + ":" + normText(q), Track: q, List: parts[1], On: on, URL: u})
 						}
@@ -228,7 +228,7 @@ func buildTodo(items []map[string]any) []todo {
 				}
 				if u != "" {
 					plan.adds = append(plan.adds, plMove{On: on, To: pl, Track: q})
-					if plan.approved {
+					if plan.ok(on, pl, q) {
 						out = append(out, todo{Type: "playlist_add", ID: id, Track: q, List: pl, On: on, URL: u,
 							Private: P["privatePlaylists"] != false, Exists: createdPlaylists[on+"|"+pl]})
 					}
