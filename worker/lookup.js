@@ -22,7 +22,8 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
       'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Clean-Crate-Base',
+      'Access-Control-Expose-Headers': 'X-Clean-Crate-Saved',
       'Vary': 'Origin'
     };
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -113,7 +114,7 @@ async function crateLookup(env, crateId, ctx, max) {
     d.updatedAt = now; d.lookedUpBy = 'helper';
     byId.set(d.id, d);
   }
-  await env.CRATE.put(crateId, JSON.stringify({ items: [...byId.values()], savedAt: new Date().toISOString() }));
+  await kvPut(env, crateId, { items: [...byId.values()], savedAt: new Date().toISOString() });
   return { looked: done.length, left: queued.length - done.length };
 }
 async function crateLookupRoute(url, env, ctx, cors) {
@@ -165,18 +166,41 @@ async function sync(request, url, env, cors) {
   if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const id = 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  // Dec 4: the crate passed 2 MB and merging it on every save ran past the free plan's few milliseconds of
+  // computing time, so saves failed. A small "meta" record holds when it was last saved; a save that says
+  // which save it started from (X-Clean-Crate-Base) and still matches is stored as is, with no parsing.
+  // Anything else gets 409 and the sender fetches, merges on its side and tries again.
+  const metaId = 'meta:' + id.slice(6);
   if (request.method === 'GET') {
     const stored = await env.CRATE.get(id);
-    return new Response(stored || '{"items":[]}', { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    let meta = await kvJson(env, metaId, null);
+    if (!meta) { meta = { savedAt: new Date().toISOString(), readNowAt: 0 }; await env.CRATE.put(metaId, JSON.stringify(meta)); }
+    return new Response(stored || '{"items":[]}', { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Clean-Crate-Saved': meta.savedAt } });
   }
   if (request.method === 'PUT') {
     const body = await request.text();
     if (body.length > MAX_CRATE_BYTES) return json({ error: 'Crate is too large to sync' }, 413, cors);
+    const base = request.headers.get('X-Clean-Crate-Base') || '';
+    const meta = await kvJson(env, metaId, null);
+    const rn = /"readNowAt":(\d+)/.exec(body);
+    if (base && meta && meta.savedAt === base) {
+      if (!/^\s*\{\s*"items"\s*:\s*\[/.test(body)) return json({ error: 'Expected {items: [...]}' }, 400, cors);
+      const savedAt = new Date().toISOString();
+      await env.CRATE.put(id, body);
+      await env.CRATE.put(metaId, JSON.stringify({ savedAt, readNowAt: rn ? +rn[1] : (meta.readNowAt || 0) }));
+      return json({ ok: true, savedAt }, 200, { ...cors, 'X-Clean-Crate-Saved': savedAt });
+    }
+    if (base) return json({ error: 'changed since you fetched it', savedAt: meta ? meta.savedAt : '' }, 409, cors);
+    // old clients (no base): the merge, as before
     let data;
     try { data = JSON.parse(body); } catch (e) { return json({ error: 'Not JSON' }, 400, cors); }
     if (!data || !Array.isArray(data.items)) return json({ error: 'Expected {items: [...]}' }, 400, cors);
-    const prev = await kvJson(env, id, { items: [] }); const byId = new Map((Array.isArray(prev.items) ? prev.items : []).filter(i => i && i.id).map(i => [i.id, i])); for (const it of data.items) { if (!it || !it.id) continue; const cur = byId.get(it.id); if (!cur || (it.updatedAt || 0) >= (cur.updatedAt || 0)) byId.set(it.id, it); } await env.CRATE.put(id, JSON.stringify({ items: [...byId.values()], savedAt: new Date().toISOString() })); // merge per song: an older copy can never undo a newer change
-    return json({ ok: true }, 200, cors);
+    const prev = await kvJson(env, id, { items: [] }); const byId = new Map((Array.isArray(prev.items) ? prev.items : []).filter(i => i && i.id).map(i => [i.id, i])); for (const it of data.items) { if (!it || !it.id) continue; const cur = byId.get(it.id); if (!cur || (it.updatedAt || 0) >= (cur.updatedAt || 0)) byId.set(it.id, it); }
+    const savedAt = new Date().toISOString();
+    await env.CRATE.put(id, JSON.stringify({ items: [...byId.values()], savedAt }));
+    const p = byId.get('__prefs');
+    await env.CRATE.put(metaId, JSON.stringify({ savedAt, readNowAt: (p && p.prefs && p.prefs.readNowAt) || (rn ? +rn[1] : 0) }));
+    return json({ ok: true, savedAt }, 200, { ...cors, 'X-Clean-Crate-Saved': savedAt });
   }
   return json({ error: 'Use GET or PUT' }, 405, cors);
 }
@@ -189,9 +213,8 @@ async function signal(url, env, cors) {
   if (!/^[A-Za-z0-9_-]{24,64}$/.test(key)) return json({ error: 'Bad sync key' }, 400, cors);
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   const id = 'crate:' + [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-  const data = await kvJson(env, id, { items: [] });
-  const p = (Array.isArray(data.items) ? data.items : []).find(i => i && i.id === '__prefs');
-  return json({ readNowAt: (p && p.prefs && p.prefs.readNowAt) || 0, savedAt: data.savedAt || '' }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  const meta = await kvJson(env, 'meta:' + id.slice(6), null); // tiny record, no crate parsing
+  return json({ readNowAt: (meta && meta.readNowAt) || 0, savedAt: (meta && meta.savedAt) || '' }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /* ---------------- pairing a computer: a short code instead of a long private link ---------------- */
@@ -643,7 +666,14 @@ async function sha(key) {
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 async function kvJson(env, k, fallback) { try { const v = await env.CRATE.get(k, { type: 'json' }); return v == null ? fallback : v; } catch (e) { return fallback; } }
-async function kvPut(env, k, v) { await env.CRATE.put(k, JSON.stringify(v)); }
+async function kvPut(env, k, v) {
+  await env.CRATE.put(k, JSON.stringify(v));
+  if (/^crate:/.test(k)) await touchMeta(env, k, v); // the crate changed here: saves based on the old copy must merge
+}
+async function touchMeta(env, crateKey, doc) {
+  const p = (doc && Array.isArray(doc.items) ? doc.items : []).find(i => i && i.id === '__prefs');
+  await env.CRATE.put('meta:' + crateKey.slice(6), JSON.stringify({ savedAt: new Date().toISOString(), readNowAt: (p && p.prefs && p.prefs.readNowAt) || 0 }));
+}
 
 /* ---------- Pacific time and week keys ---------- */
 function pacific(now) {

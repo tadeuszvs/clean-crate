@@ -2242,7 +2242,9 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
     return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
   function kvUrl() { return Core.HELPER + 'sync?key=' + encodeURIComponent(remote.key); }
-  function kvGet() { return fetch(kvUrl(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); }
+  // Dec 4: every save says which save it started from (X-Clean-Crate-Base), so the helper can store it
+  // without re-merging a big crate; if someone saved in between it answers 409 and we fetch, merge, retry.
+  function kvGet() { return fetch(kvUrl(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); remote.base = r.headers.get('X-Clean-Crate-Saved') || ''; return r.json(); }); }
   function kvPull() {
     return kvGet().then(function (d) {
       state.items = Core.mergeCrates(state.items, d.items || []);
@@ -2258,8 +2260,13 @@ button, .btn, input[type="text"], textarea, select, .chip, .card, .tile, .list, 
     return kvGet().then(function (d) {
       state.items = Core.mergeCrates(state.items, d.items || []);
       saveLocal();
-      return fetch(kvUrl(), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: state.items }) });
-    }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); setDot('Synced', 'ok'); })
+      var h = { 'Content-Type': 'application/json' }; if (remote.base) h['X-Clean-Crate-Base'] = remote.base;
+      return fetch(kvUrl(), { method: 'PUT', headers: h, body: JSON.stringify({ items: state.items }) });
+    }).then(function (r) {
+      if (r.status === 409) { remote.again = true; return; } // saved elsewhere meanwhile: fetch + merge again
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      remote.base = r.headers.get('X-Clean-Crate-Saved') || remote.base; setDot('Synced', 'ok');
+    })
       .catch(function () { setDot('Sync offline, saved here', 'bad'); })
       .then(function () { remote.pending = false; if (remote.again) { remote.again = false; schedulePush(); } });
   }

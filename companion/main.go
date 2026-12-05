@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const version = "companion-1.61"
+const version = "companion-1.62"
 
 type Config struct {
 	SyncURL   string `json:"syncUrl"`
@@ -148,6 +148,7 @@ func getCrate() (map[string]any, []map[string]any, error) {
 	if r.StatusCode != 200 {
 		return nil, nil, fmt.Errorf("crate %d", r.StatusCode)
 	}
+	crateBase = r.Header.Get("X-Clean-Crate-Saved")
 	var doc map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
 		return nil, nil, err
@@ -165,6 +166,17 @@ func getCrate() (map[string]any, []map[string]any, error) {
 // saveCrate: GET fresh, apply patches to those ids only, PUT the whole crate back.
 // saveCrateFn: GET fresh, run each change function on its record, PUT back; returns the fresh items.
 func saveCrateFn(fns map[string]func(map[string]any)) ([]map[string]any, error) {
+	var items []map[string]any
+	var err error
+	for try := 0; try < 3; try++ {
+		if items, err = saveCrateFnOnce(fns); err != errCrateChanged {
+			return items, err
+		}
+	}
+	return items, err
+}
+
+func saveCrateFnOnce(fns map[string]func(map[string]any)) ([]map[string]any, error) {
 	crateMu.Lock()
 	defer crateMu.Unlock()
 	doc, items, err := getCrate()
@@ -187,23 +199,64 @@ func saveCrateFn(fns map[string]func(map[string]any)) ([]map[string]any, error) 
 	return items, nil
 }
 
+// crateBase: which save the last fetch saw. Sent with every save so the helper can store it without
+// re-merging (Dec 4); if someone saved in between, the helper answers 409 and the caller fetches again.
+var crateBase string
+
+var errCrateChanged = errors.New("crate changed since it was fetched")
+
+// slimRemoved: removed songs keep only what's needed to know they were removed (Dec 4: 675 removed
+// songs carried 840 KB of store lookups and pushed the crate over 2 MB).
+func slimRemoved(doc map[string]any) {
+	raw, _ := doc["items"].([]any)
+	for _, x := range raw {
+		i, ok := x.(map[string]any)
+		if !ok || i["deleted"] != true || str(i["kind"]) != "" || strings.HasPrefix(str(i["id"]), "__") {
+			continue
+		}
+		for _, k := range []string{"sources", "best", "cover", "lead", "have", "candidates", "tags", "unofficialFree"} {
+			delete(i, k)
+		}
+	}
+}
+
 func putCrate(doc map[string]any) error {
+	slimRemoved(doc)
 	body, _ := json.Marshal(doc)
 	req, _ := http.NewRequest("PUT", cfg.SyncURL, bytes.NewReader(body))
 	req.Header.Set("content-type", "application/json")
+	if crateBase != "" {
+		req.Header.Set("X-Clean-Crate-Base", crateBase)
+	}
 	r, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
 		return err
 	}
 	defer r.Body.Close()
+	if r.StatusCode == http.StatusConflict {
+		return errCrateChanged
+	}
 	if r.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(r.Body, 300))
 		return fmt.Errorf("crate save %d (%d bytes): %s", r.StatusCode, len(body), strings.TrimSpace(string(msg)))
+	}
+	if v := r.Header.Get("X-Clean-Crate-Saved"); v != "" {
+		crateBase = v
 	}
 	return nil
 }
 
 func saveCrate(patches map[string]map[string]any) error {
+	var err error
+	for try := 0; try < 3; try++ { // someone saved in between: fetch again and re-apply
+		if err = saveCrateOnce(patches); err != errCrateChanged {
+			return err
+		}
+	}
+	return err
+}
+
+func saveCrateOnce(patches map[string]map[string]any) error {
 	if len(patches) == 0 || cfg.DryRun {
 		return nil
 	}
@@ -383,6 +436,7 @@ func tick(force bool) bool {
 	}
 	if err := saveCrate(patches); err != nil {
 		log.Println("crate save:", err)
+		setStatus(nil, "couldn't save to the cloud: "+err.Error()) // shows instead of failing silently
 	}
 	askHelperLookups(items)
 	if len(logRows) > 0 && !cfg.DryRun {
