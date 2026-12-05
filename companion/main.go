@@ -104,6 +104,7 @@ func main() {
 	}
 	log.Println("started", version)
 	go signalLoop()
+	go calibrateRhythm()
 	once := len(os.Args) > 1 && os.Args[1] == "--once"
 	lastCrate := time.Time{}
 	for {

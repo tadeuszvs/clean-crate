@@ -11,11 +11,14 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"math"
 	"math/cmplx"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
+	"time"
 )
 
 type rhythm struct {
@@ -223,4 +226,46 @@ func rhythmTick() {
 		rhDirty = false
 	}
 	rhBudget = 30
+}
+
+// calibrateRhythm (Dec 5): once, in the background, listen to up to 40 files from his UKG folder and 40
+// from Jungle417 + DnB, and put the breakbeat threshold between the two groups. Written to
+// _Clean Crate/rhythm-calibration.json with the numbers, so the choice can be checked.
+func calibrateRhythm() {
+	if cfg.Assets == "" {
+		return
+	}
+	out := filepath.Join(cfg.Assets, "_Clean Crate", "rhythm-calibration.json")
+	if _, err := os.Stat(out); err == nil {
+		return
+	}
+	sample := func(dirs ...string) []float64 {
+		var v []float64
+		for _, d := range dirs {
+			ents, _ := os.ReadDir(filepath.Join(cfg.Assets, d))
+			for _, e := range ents {
+				if len(v) >= 40 || e.IsDir() || !audioExt.MatchString(e.Name()) {
+					continue
+				}
+				if r := analyzeRhythm(filepath.Join(cfg.Assets, d, e.Name())); r.BPM > 0 {
+					v = append(v, r.Breaks)
+				}
+			}
+		}
+		sort.Float64s(v)
+		return v
+	}
+	ukg, jng := sample("UKG"), sample("Jungle417", "DnB")
+	if len(ukg) < 8 || len(jng) < 8 {
+		return
+	}
+	// threshold: between the 85th percentile of UKG and the 25th percentile of jungle/DnB
+	hi, lo := ukg[len(ukg)*85/100], jng[len(jng)/4]
+	th := (hi + lo) / 2
+	if lo <= hi {
+		th = hi + 0.05 // overlapping: stay on the safe side (rather keep a garage tune in UKG)
+	}
+	saveJSON(out, map[string]any{"breaksJungle": math.Round(th*100) / 100, "samples": len(ukg) + len(jng), "ukg": ukg, "jungleDnb": jng, "at": time.Now().Format(time.RFC3339)})
+	calOnce = sync.Once{}
+	log.Println("rhythm calibrated:", th)
 }
