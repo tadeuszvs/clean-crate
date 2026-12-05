@@ -6,6 +6,7 @@ package main
 // Only requests from a browser extension are accepted (web pages can't fake their Origin).
 
 import (
+	"fmt"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -123,6 +124,8 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 		Price    string    `json:"price"`
 		Songs    []libSong `json:"songs"`
 		Lists    []libList `json:"lists"`
+		Partial  bool      `json:"partial"` // the read stopped early (fewer songs than the page has)
+		Total    int       `json:"total"`
 	}
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 	if json.Unmarshal(body, &res) != nil || res.ID == "" {
@@ -148,7 +151,9 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	if res.Type == "library_playlist" { // one of his DJ playlists, read (never changed)
 		readResult(res.Type, res.OK, res.Reason)
 		if res.OK && res.Playlist != "" {
-			saveSnap(plSnapName(res.Playlist), res.Songs)
+			if saveRead(plSnapName(res.Playlist), res.Songs, res.Partial) {
+				writeDiag(fmt.Sprintf("[companion] playlist %s read partly (%d songs): kept with the last read, nothing retired", res.Playlist, len(res.Songs)))
+			}
 		}
 		noteResult(res.Type, res.ID, res.On, res.Playlist, res.Track, res.Reason, "", res.OK)
 		json.NewEncoder(w).Encode(map[string]any{"ok": true})
@@ -156,7 +161,9 @@ func extensionHandler(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if res.Type == "library_apple" || res.Type == "library_sc" { // a read of his library: kept for the library check
 		if res.OK && len(res.Songs) > 0 {
-			saveSnap(strings.TrimPrefix(res.Type, "library_"), res.Songs, res.Lists...)
+			if saveRead(strings.TrimPrefix(res.Type, "library_"), res.Songs, res.Partial, res.Lists...) {
+				writeDiag(fmt.Sprintf("[companion] %s read looks cut short (%d songs): kept with the last read, nothing treated as removed", res.Type, len(res.Songs)))
+			}
 		}
 		readResult(res.Type, res.OK && len(res.Songs) > 0, res.Reason)
 		noteResult(res.Type, res.ID, res.On, "", res.Track, res.Reason, "", res.OK)

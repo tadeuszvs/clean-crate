@@ -116,6 +116,20 @@ func readDoneAt(items []map[string]any) time.Time {
 	return t
 }
 
+// readLastAt: when the latest read finished (the newest of Apple Music, SoundCloud and the DJ playlists).
+func readLastAt(items []map[string]any) time.Time {
+	t := snapTime("apple")
+	if s := snapTime("sc"); s.After(t) {
+		t = s
+	}
+	for _, n := range djReadLists(items) {
+		if s := snapTime(plSnapName(n)); s.After(t) {
+			t = s
+		}
+	}
+	return t
+}
+
 type djSong struct {
 	Q, List, URL string
 }
@@ -165,8 +179,15 @@ func djListPatches(items []map[string]any, assetsHas func(string) bool, patches 
 	for _, n := range c.Apple {
 		var s libSnap
 		loadJSON(snapPath(plSnapName(n)), &s)
-		if s.At == "" {
+		if s.At == "" || s.Partial {
 			readAll = false
+		}
+	}
+	if c.SCLikes {
+		var s libSnap
+		loadJSON(snapPath("sc"), &s)
+		if s.Partial {
+			readAll = false // a cut-short likes read never takes songs out of the crate
 		}
 	}
 	have := map[string]map[string]any{} // any record for the song, kept or not

@@ -320,7 +320,9 @@ async function ccReadApplePlaylist() {
     return { ok: empty, reason: signedOut ? 'signed_out' : empty ? '' : 'playlist did not load', songs: [] };
   }
   const txt = (r, sels) => { for (const q of sels) { const e = r.querySelector(q); if (e && (e.innerText || '').trim()) return e.innerText.trim(); } return ''; };
-  const sc = document.querySelector('div.scrollable-container') || document.scrollingElement;
+  // Dec 5: playlist pages scroll in #scrollable-page (the library page uses div.scrollable-container);
+  // scrolling the wrong one never reached the bottom, so Apple never loaded past the first 100 songs
+  const sc = document.querySelector('#scrollable-page, div.scrollable-container') || document.scrollingElement;
   const seen = new Map();
   let still = 0, lastNew = Date.now();
   const t0 = Date.now();
@@ -344,24 +346,28 @@ async function ccReadApplePlaylist() {
   }
   // how many songs the playlist says it has ("108 songs, 7 hours"): Apple only loads past the first 100 when the
   // page is actually drawn, which a minimized window isn't (Dec 5: housemusic123456789 read 100 of 108)
-  const foot = document.querySelector('[data-testid="tracklist-footer-description"], .tracklist-footer, .description');
-  const m = /(\d[\d,]*)\s+songs?\b/i.exec((foot && foot.innerText) || '') || /(\d[\d,]*)\s+songs?,\s+\d+\s+(hours?|minutes?)/i.exec(document.body.innerText || '');
+  // the footer ("108 songs, 6 hours 1 minute") only appears once every song is loaded
+  const foot = document.querySelector('[data-testid="tracklist-footer-description"]');
+  const m = /(\d[\d,]*)\s+songs?\b/i.exec((foot && foot.innerText) || '');
   const total = m ? +m[1].replace(/,/g, '') : 0;
-  return { ok: seen.size > 0, reason: seen.size ? '' : 'no songs read', songs: [...seen.values()], total, partial: total > seen.size };
+  return { ok: seen.size > 0, reason: seen.size ? '' : 'no songs read', songs: [...seen.values()], total, partial: !foot || total > seen.size };
 }
 
 // Read (never change) his SoundCloud likes: the likes page, scrolled until nothing new loads.
 async function ccReadScLikes() {
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Dec 5: paced like the Apple readers (timers crawl in a minimized window) and stops only after 20 s
+  // with nothing new, so a slow next page isn't mistaken for the end (a background read got 48 of 120)
+  const turn = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+  const sleep = async (ms) => { const until = Date.now() + ms; while (Date.now() < until) await turn(); };
   for (let k = 0; k < 30 && !document.querySelector('.badgeList__item, .soundList__item'); k++) await sleep(500);
   if (!/\/you\/likes|\/likes/.test(location.pathname) || !document.querySelector('.badgeList__item, .soundList__item')) {
     const signedOut = !!document.querySelector('.header__login, button.loginButton') || /signin|login/.test(location.href);
     return { ok: false, reason: signedOut ? 'signed_out' : 'likes did not load' };
   }
   const seen = new Map();
-  let still = 0;
+  let still = 0, lastNew = Date.now();
   const t0 = Date.now();
-  while (Date.now() - t0 < 540e3 && still < 25) {
+  while (Date.now() - t0 < 540e3 && Date.now() - lastNew < 20000) {
     const before = seen.size;
     document.querySelectorAll('.badgeList__item, .soundList__item').forEach((li) => {
       // the track's title link: a link to /user/track that has text (the artwork link has none)
@@ -371,6 +377,7 @@ async function ccReadScLikes() {
       if (h && !seen.has(h)) seen.set(h, { t: (a.innerText || '').trim(), a: ((u && u.innerText) || '').trim(), u: 'https://soundcloud.com' + h.split('?')[0] });
     });
     still = seen.size === before ? still + 1 : 0;
+    if (seen.size > before) lastNew = Date.now();
     window.__ccProgress = seen.size; // the extension shows this count in the app (Dec 5)
     const last = [...document.querySelectorAll('.badgeList__item, .soundList__item')].pop();
     if (last) last.scrollIntoView({ block: 'end' });
@@ -378,7 +385,8 @@ async function ccReadScLikes() {
     window.dispatchEvent(new Event('scroll'));
     await sleep(500);
   }
-  return { ok: still >= 25, reason: still >= 25 ? '' : 'likes read incomplete', songs: [...seen.values()] };
+  const done = Date.now() - lastNew >= 20000;
+  return { ok: done && seen.size > 0, reason: done ? '' : 'likes read incomplete', songs: [...seen.values()] };
 }
 
 // ---------------------------------------------------------------- free downloads (Dec 3, 2026)

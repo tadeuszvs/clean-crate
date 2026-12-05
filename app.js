@@ -2950,7 +2950,7 @@
     else if (pending && age < 90000) say = 'Waiting for your computer to pick it up…';
     else if (pending) say = 'Your computer hasn’t picked this up. Check that the laptop is awake and Chrome is open, or tap Stop.';
     else if (stopAt && stopAt > at - 1 && stopAt > readAt) say = 'Stopped. Nothing is being read. Tap again whenever you like.';
-    else if (readAt) say = (at && readAt > at && Date.now() - readAt < 10 * 60000 ? 'Done. ' : '') + 'Last read ' + new Date(readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
+    else if (readAt) { var fin = Math.max(readAt, +ls.last || 0); say = (at && readAt > at && Date.now() - fin < 10 * 60000 ? 'Done. ' : '') + 'Last read ' + new Date(fin).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.'; } // when it finished (Dec 5)
     if (say) wrap.appendChild(el('p', 'hint' + (bad || (pending && !rd && age >= 90000) ? ' warn' : ''), say));
     return wrap;
   }

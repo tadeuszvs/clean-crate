@@ -77,7 +77,7 @@ func liveStatus() map[string]any {
 		}
 		return t.UnixMilli()
 	}
-	out := map[string]any{"apple": ms(snapTime("apple")), "sc": ms(snapTime("sc")), "done": ms(readDoneAt(items))}
+	out := map[string]any{"apple": ms(snapTime("apple")), "sc": ms(snapTime("sc")), "done": ms(readDoneAt(items)), "last": ms(readLastAt(items))}
 	if rr := readReport(items); rr != nil {
 		out["reading"] = rr
 		out["tap"] = ms(readNowAt(items))

@@ -38,6 +38,10 @@ type libSnap struct {
 	V     int       `json:"v"` // read method version: a newer method re-reads right away
 	Songs []libSong `json:"songs"`
 	Lists []libList `json:"lists,omitempty"` // his playlists (name + page), read from the Apple Music sidebar
+	// Partial (Dec 5): this read stopped early (a background read got fewer songs than the page has, or
+	// far fewer than the last full read), so the songs are merged with the last read and nothing is
+	// treated as removed or retired until a full read
+	Partial bool `json:"partial,omitempty"`
 }
 
 type libList struct {
@@ -65,6 +69,34 @@ func snapDue(which string) bool {
 	loadJSON(snapPath(which), &s)
 	t, err := time.Parse(time.RFC3339, s.At)
 	return err != nil || s.V < snapV || time.Since(t) > 24*time.Hour
+}
+
+// saveRead: a library or playlist read from the extension. A read that stopped early is merged with the
+// last one instead of replacing it (Dec 5: a background SoundCloud read got 48 of 120 likes).
+func saveRead(which string, songs []libSong, partial bool, lists ...libList) bool {
+	var prev libSnap
+	loadJSON(snapPath(which), &prev)
+	if !partial && !strings.HasPrefix(which, "pl-") && len(prev.Songs) > 0 && len(songs)*10 < len(prev.Songs)*9 {
+		partial = true // far fewer than the last full read: most likely cut short
+	}
+	if !partial {
+		saveSnap(which, songs, lists...)
+		return false
+	}
+	seen := map[string]bool{}
+	var merged []libSong
+	for _, s := range append(append([]libSong{}, songs...), prev.Songs...) {
+		k := strings.ToLower(s.A + "|" + s.T)
+		if !seen[k] {
+			seen[k] = true
+			merged = append(merged, s)
+		}
+	}
+	if len(lists) == 0 {
+		lists = prev.Lists
+	}
+	saveJSON(snapPath(which), libSnap{At: time.Now().Format(time.RFC3339), V: snapV, Songs: merged, Lists: lists, Partial: true})
+	return true
 }
 
 func saveSnap(which string, songs []libSong, lists ...libList) {
