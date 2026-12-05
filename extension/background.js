@@ -29,10 +29,18 @@ function planFor(t) { return plan[t.type === 'playlist_add' ? 'playlist_add_' + 
 // Background work happens in Clean Crate's own minimized window, never as a tab in the window he's using
 // and never as a window that pops up (Dec 4: a SoundCloud tab showed up while he was working).
 let workWin = null;
+// One work window, created once and kept minimized (Dec 4): opening a new window for every batch made
+// Windows show it. It shows a short note instead of a blank page if it's ever seen.
 async function workWindow() {
-  if (workWin !== null) { try { await chrome.windows.get(workWin); return workWin; } catch (e) { workWin = null; } }
-  const win = await chrome.windows.create({ url: 'about:blank', focused: false, state: 'minimized' });
+  if (workWin === null) { const { workWinId } = await chrome.storage.local.get('workWinId'); if (workWinId) workWin = workWinId; }
+  if (workWin !== null) {
+    try { const w = await chrome.windows.get(workWin); if (w.state !== 'minimized') chrome.windows.update(workWin, { state: 'minimized' }).catch(() => {}); return workWin; }
+    catch (e) { workWin = null; }
+  }
+  const win = await chrome.windows.create({ url: chrome.runtime.getURL('working.html'), focused: false, state: 'minimized' });
   workWin = win.id;
+  await chrome.storage.local.set({ workWinId: workWin });
+  if (win.state !== 'minimized') chrome.windows.update(workWin, { state: 'minimized' }).catch(() => {});
   return workWin;
 }
 async function openTab(url) {
@@ -46,9 +54,9 @@ async function openTab(url) {
   });
 }
 async function closeWorkWindow() {
+  // kept open (minimized) for next time; just make sure it's tucked away
   if (workWin === null) return;
-  try { await chrome.windows.remove(workWin); } catch (e) {}
-  workWin = null;
+  try { await chrome.windows.update(workWin, { state: 'minimized' }); } catch (e) { workWin = null; }
 }
 
 // Apple Music album links with ?i=<track> open the album; the song's own page has the song menu.
