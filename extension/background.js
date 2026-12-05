@@ -307,8 +307,16 @@ async function run() {
       if (pl.bgFirst && !(bgFail[t.type] && now - bgFail[t.type] < 24 * 3600e3)) t.bg = true;
       if (pl.window && !t.bg && (await idleState()) === 'active') { deferWin = true; diag('wait ' + t.type + ': needs a window, you are active'); continue; }
       diag('start ' + t.type + (t.bg ? ' (background)' : '') + ': ' + (t.track || '').slice(0, 60));
-      if (/^library_/.test(t.type)) progress(t.type, 'reading', t.list || '');
-      const res = await doAction(t);
+      if (/^library_/.test(t.type)) progress(t.type, 'reading', t.playlist || '');
+      let res = await doAction(t);
+      // a long playlist that stopped at Apple's first 100 in the background: if he's away, read it again in a
+      // window right away (drawn pages load the rest); if he's using the computer, keep what was read (Dec 5)
+      if (t.type === 'library_playlist' && t.bg && res.ok && res.partial && (await idleState()) !== 'active') {
+        diag('retry ' + (t.playlist || '') + ' in a window: the background read got ' + res.songs.length + ' of ' + res.total);
+        const r2 = await doAction({ ...t, bg: false });
+        if (r2.ok && r2.songs && r2.songs.length > res.songs.length) res = r2;
+      }
+      if (res.partial) diag('partial ' + (t.playlist || '') + ': ' + (res.songs || []).length + ' of ' + res.total + ' songs');
       diag('done ' + t.type + ': ' + (res.ok ? 'ok' : 'failed: ' + res.reason) + (res.songs ? ' (' + res.songs.length + ' songs)' : ''));
       if (t.bg && /incomplete|did not load|no songs/.test(res.reason || '')) { bgFail[t.type] = now; res.reason += ' (in the background; next try in a visible window while you’re away)'; }
       if (t.bg && res.ok) delete bgFail[t.type];

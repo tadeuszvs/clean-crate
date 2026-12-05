@@ -342,7 +342,12 @@ async function ccReadApplePlaylist() {
     sc.scrollTop += Math.max(400, Math.floor(sc.clientHeight * 0.8)); sc.dispatchEvent(new Event('scroll'));
     await sleep(300);
   }
-  return { ok: seen.size > 0, reason: seen.size ? '' : 'no songs read', songs: [...seen.values()] };
+  // how many songs the playlist says it has ("108 songs, 7 hours"): Apple only loads past the first 100 when the
+  // page is actually drawn, which a minimized window isn't (Dec 5: housemusic123456789 read 100 of 108)
+  const foot = document.querySelector('[data-testid="tracklist-footer-description"], .tracklist-footer, .description');
+  const m = /(\d[\d,]*)\s+songs?\b/i.exec((foot && foot.innerText) || '') || /(\d[\d,]*)\s+songs?,\s+\d+\s+(hours?|minutes?)/i.exec(document.body.innerText || '');
+  const total = m ? +m[1].replace(/,/g, '') : 0;
+  return { ok: seen.size > 0, reason: seen.size ? '' : 'no songs read', songs: [...seen.values()], total, partial: total > seen.size };
 }
 
 // Read (never change) his SoundCloud likes: the likes page, scrolled until nothing new loads.
